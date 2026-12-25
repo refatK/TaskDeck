@@ -224,7 +224,10 @@ public class SwitcherActivity extends Activity {
         formMain=new LinearLayout(this); formInfo=new LinearLayout(this);
         for(LinearLayout pane:new LinearLayout[]{formMain,formInfo}){ pane.setOrientation(LinearLayout.VERTICAL); pane.setPadding(dp(12),dp(7),dp(12),dp(7)); pane.setBackground(rounded(theme.surface)); }
         if(landscape()){
-            LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,-1,1.15f); left.rightMargin=dp(12); content.addView(formMain,left); content.addView(formInfo,new LinearLayout.LayoutParams(0,-1,1));
+            LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,-1,1.15f); left.rightMargin=dp(12); content.addView(formMain,left);
+            // Long categories (Behavior on dual-screen devices) outgrow short landscape screens; controller focus scrolls via requestRectangleOnScreen.
+            ScrollView infoScroll=new ScrollView(this); infoScroll.setFillViewport(true); infoScroll.setBackground(formInfo.getBackground()); infoScroll.setClipToOutline(true); formInfo.setBackground(null);
+            content.addView(infoScroll,new LinearLayout.LayoutParams(0,-1,1)); infoScroll.addView(formInfo,new ScrollView.LayoutParams(-1,-1));
         } else { content.addView(formMain,new LinearLayout.LayoutParams(-1,-2)); LinearLayout.LayoutParams info=new LinearLayout.LayoutParams(-1,-2); info.topMargin=dp(10); content.addView(formInfo,info); }
         status=smallNote(formInfo,""); status.setVisibility(View.GONE);
     }
@@ -699,7 +702,7 @@ public class SwitcherActivity extends Activity {
     private void settingsPage(){
         formPage("Settings"); String[] names={"Connection","Controller","Appearance","Behavior","Dock","Notifications","About"};
         settingsCategory=Math.max(0,Math.min(names.length-1,settingsCategory)); int categoryHeight=landscape()&&getResources().getConfiguration().screenHeightDp<440?40:44;
-        if(landscape()){ ((LinearLayout.LayoutParams)formMain.getLayoutParams()).weight=.7f; ((LinearLayout.LayoutParams)formInfo.getLayoutParams()).weight=1.7f; }
+        if(landscape()){ ((LinearLayout.LayoutParams)formMain.getLayoutParams()).weight=.7f; ((LinearLayout.LayoutParams)((View)formInfo.getParent()).getLayoutParams()).weight=1.7f; }
         for(int i=0;i<names.length;i++){ final int category=i; Button item=button(formMain,names[i],()->{ settingsCategory=category; controlIndex=-1; show(Page.SETTINGS); if(controllerMode&&controls.size()>1+names.length) focusControl(1+names.length); }); item.setSelected(i==settingsCategory); if(i==0&&app.backend!=null){ Drawable check=new ActionGlyph("check",successColor()); check.setBounds(0,0,dp(18),dp(18)); item.setCompoundDrawables(item.getCompoundDrawables()[0],null,check,null); item.setContentDescription("Connection: connected"); } categories.add(item); item.setMinHeight(dp(categoryHeight)); item.setMinimumHeight(dp(categoryHeight)); item.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(categoryHeight))); }
         TextView sectionTitle=text(formInfo,names[settingsCategory],18,false); sectionTitle.setPadding(0,0,0,0); sectionTitle.setTypeface(null,Typeface.BOLD);sectionTitle.setIncludeFontPadding(false);sectionTitle.setLayoutParams(new LinearLayout.LayoutParams(-1,dp((int)Math.ceil(24*getResources().getConfiguration().fontScale))));
         if(settingsCategory==6&&landscape()&&getResources().getConfiguration().screenHeightDp<440)formInfo.setPadding(dp(12),dp(5),dp(12),dp(5));
@@ -721,8 +724,7 @@ public class SwitcherActivity extends Activity {
                 if(Build.VERSION.SDK_INT>=35)smallNote(formInfo,"If a dual-screen app covers TaskDeck, it will suspend the app to display properly.");
                 screenChoice("Open Dock apps on",DisplayResolver.DOCK_SCREEN,DisplayResolver.SAME,new String[]{DisplayResolver.SAME,DisplayResolver.TOP,DisplayResolver.BOTTOM},new String[]{"Same as TaskDeck","Top screen","Bottom screen"});
                 smallNote(formInfo,"Dock apps that are already running reopen on their own screen.");}
-            toggle(formInfo,"Group apps",prefs().getBoolean("groupApps",true),()->{prefs().edit().putBoolean("groupApps",!prefs().getBoolean("groupApps",true)).apply();rebuildTasks();show(Page.SETTINGS);});toggle(formInfo,"Stay open after clearing",!prefs().getBoolean("exitAfterBulk",true),()->{prefs().edit().putBoolean("exitAfterBulk",!prefs().getBoolean("exitAfterBulk",true)).apply();show(Page.SETTINGS);});closeVibration(formInfo);
-            smallNote(formInfo,"Group apps shows several windows of one app as a single card.");
+            toggle(formInfo,"Group apps",prefs().getBoolean("groupApps",true),()->{prefs().edit().putBoolean("groupApps",!prefs().getBoolean("groupApps",true)).apply();rebuildTasks();show(Page.SETTINGS);});smallNote(formInfo,"Group apps shows several windows of one app as a single card.");toggle(formInfo,"Stay open after clearing",!prefs().getBoolean("exitAfterBulk",true),()->{prefs().edit().putBoolean("exitAfterBulk",!prefs().getBoolean("exitAfterBulk",true)).apply();show(Page.SETTINGS);});closeVibration(formInfo);
         } else if(settingsCategory==4){
             button(formInfo,"Add apps to Dock",this::showPicker); button(formInfo,"Dock / Background",()->show(Page.DOCKSTYLE)); button(formInfo,"Icons",()->show(Page.DOCKLOOK)); button(formInfo,"Dock behavior",()->show(Page.DOCKBEHAVIOR));
             smallNote(formInfo,QuickAccess.read(prefs()).size()+" saved / "+QuickAccess.limit(prefs())+" max · use Add apps to Dock to remove or trim extras.");
