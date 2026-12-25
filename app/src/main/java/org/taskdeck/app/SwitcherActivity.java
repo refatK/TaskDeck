@@ -114,16 +114,26 @@ public class SwitcherActivity extends Activity {
         for(String action:new String[]{Intent.ACTION_PACKAGE_ADDED,Intent.ACTION_PACKAGE_REMOVED,Intent.ACTION_PACKAGE_REPLACED,Intent.ACTION_PACKAGE_CHANGED})packages.addAction(action);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(packageUpdates,packages,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(packageUpdates,packages);
         show(initial); if(initial==Page.PICKER) showPicker();
+        screenCheckPending=state==null||state.getBoolean("screenCheckPending");
     }
     @Override public Object onRetainNonConfigurationInstance(){ return entryTask; }
-    @Override public void onSaveInstanceState(Bundle out){ out.putString("page",page.name()); out.putInt("setupStep",setupStep); out.putInt("settingsCategory",settingsCategory); out.putInt("ramPage",ramPage); out.putString("pickerReturn",pickerReturn.name()); out.putBoolean("recordingQuickSwap",recordingQuickSwitch);out.putBoolean("inlineCapture",inlineCapture);out.putBoolean("inlineConfirm",inlineConfirm);if(undoDock!=null){out.putStringArrayList("undoDock",new ArrayList<>(undoDock));out.putString("undoStyle",undoStyle);out.putBoolean("undoSwap",undoSwap);out.putLong("undoUntil",undoUntil);}if(pendingImport!=null)out.putString("pendingImport",pendingImport.toString());out.putInt("importPage",importPage);out.putLong("memorySampleAt",memorySampleAt);super.onSaveInstanceState(out); }
+    @Override public void onSaveInstanceState(Bundle out){ out.putString("page",page.name()); out.putInt("setupStep",setupStep); out.putInt("settingsCategory",settingsCategory); out.putInt("ramPage",ramPage); out.putString("pickerReturn",pickerReturn.name()); out.putBoolean("recordingQuickSwap",recordingQuickSwitch);out.putBoolean("inlineCapture",inlineCapture);out.putBoolean("inlineConfirm",inlineConfirm);if(undoDock!=null){out.putStringArrayList("undoDock",new ArrayList<>(undoDock));out.putString("undoStyle",undoStyle);out.putBoolean("undoSwap",undoSwap);out.putLong("undoUntil",undoUntil);}if(pendingImport!=null)out.putString("pendingImport",pendingImport.toString());out.putInt("importPage",importPage);out.putLong("memorySampleAt",memorySampleAt);out.putBoolean("screenCheckPending",screenCheckPending);super.onSaveInstanceState(out); }
     @Override protected void onResume(){
-        super.onResume();resumed=true;if(packageUiDirty){renderDock();packageUiDirty=false;} app.setShortcutRecording(inlineCapture||inlineConfirm||page==Page.CHORD || page==Page.CONFIRM || page==Page.BIND);
+        super.onResume();resumed=true;if(screenCheckPending){screenCheckPending=false;moveToPreferredScreen(getIntent());}int shownOn=DisplayResolver.current(this);if(shownOn!=DisplayResolver.NONE)prefs().edit().putInt(DisplayResolver.LAST_DISPLAY,shownOn).apply();if(packageUiDirty){renderDock();packageUiDirty=false;} app.setShortcutRecording(inlineCapture||inlineConfirm||page==Page.CHORD || page==Page.CONFIRM || page==Page.BIND);
         app.changed=this::connectionChanged; app.verifyLiveAccess(); if(page==Page.SETUP || page==Page.SETTINGS || page==Page.SHORTCUTS) show(page);main.removeCallbacks(ramTick);main.post(ramTick); updateStatus();
         if(app.backend!=null) refresh(); else app.connect(false);
     }
     @Override protected void onPause(){resumed=false;main.removeCallbacks(ramTick); app.changed=null; app.setShortcutRecording(false); stopStick(); super.onPause(); }
-    @Override protected void onNewIntent(Intent intent){ super.onNewIntent(intent); setIntent(intent); if(intent.getBooleanExtra("controllerEntry",false)) controllerMode=true; resetSelection=true; captureEntry=true; entryTask=null; show(prefs().getBoolean("setupComplete",false)?Page.APPS:Page.SETUP); if(app.backend!=null) refresh(); }
+    @Override protected void onNewIntent(Intent intent){ super.onNewIntent(intent); setIntent(intent); if(intent.getBooleanExtra("controllerEntry",false)) controllerMode=true; resetSelection=true; captureEntry=true; entryTask=null; show(prefs().getBoolean("setupComplete",false)?Page.APPS:Page.SETUP); if(app.backend!=null) refresh(); screenCheckPending=true; }
+    private boolean screenCheckPending;
+    /** Launcher and notification entry points cannot pick a screen, so move to the preferred one once per launch. Checked on resume and kept across the recreation a display move causes, because onNewIntent still reports the old display. */
+    private void moveToPreferredScreen(Intent intent){
+        if(intent==null||intent.getBooleanExtra("screenRedirect",false)||DisplayResolver.LAST.equals(prefs().getString(DisplayResolver.LAUNCH_SCREEN,DisplayResolver.SECONDARY))) return;
+        int target=DisplayResolver.target(this,prefs()),current=DisplayResolver.current(this);
+        if(target==DisplayResolver.NONE||current==DisplayResolver.NONE||target==current) return;
+        try { startActivity(new Intent(intent).setClass(this,SwitcherActivity.class).putExtra("screenRedirect",true).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK),DisplayResolver.options(this,prefs())); }
+        catch(RuntimeException failure){ android.util.Log.w("TaskDeckDisplay","Could not move TaskDeck to display "+target,failure); }
+    }
     private void connectionChanged(){
         if(isFinishing() || isDestroyed()) return;
         if(page==Page.SETUP){ show(Page.SETUP); }
@@ -611,12 +621,12 @@ public class SwitcherActivity extends Activity {
         else { app.testMemoryFeedback(); if(page==Page.SETTINGS) show(Page.SETTINGS); }
     }
     private void settingsPage(){
-        formPage("Settings"); String[] names={"Connection","Controller","Appearance","Dock","Notifications","About"};
-        settingsCategory=Math.max(0,Math.min(names.length-1,settingsCategory));
+        formPage("Settings"); String[] names={"Connection","Controller","Appearance","Behavior","Dock","Notifications","About"};
+        settingsCategory=Math.max(0,Math.min(names.length-1,settingsCategory)); int categoryHeight=landscape()&&getResources().getConfiguration().screenHeightDp<440?40:44;
         if(landscape()){ ((LinearLayout.LayoutParams)formMain.getLayoutParams()).weight=.7f; ((LinearLayout.LayoutParams)formInfo.getLayoutParams()).weight=1.7f; }
-        for(int i=0;i<names.length;i++){ final int category=i; Button item=button(formMain,names[i],()->{ settingsCategory=category; controlIndex=-1; show(Page.SETTINGS); if(controllerMode&&controls.size()>1+names.length) focusControl(1+names.length); }); item.setSelected(i==settingsCategory); if(i==0&&app.backend!=null){ Drawable check=new ActionGlyph("check",successColor()); check.setBounds(0,0,dp(18),dp(18)); item.setCompoundDrawables(item.getCompoundDrawables()[0],null,check,null); item.setContentDescription("Connection: connected"); } categories.add(item); item.setMinHeight(dp(44)); item.setMinimumHeight(dp(44)); item.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(44))); }
+        for(int i=0;i<names.length;i++){ final int category=i; Button item=button(formMain,names[i],()->{ settingsCategory=category; controlIndex=-1; show(Page.SETTINGS); if(controllerMode&&controls.size()>1+names.length) focusControl(1+names.length); }); item.setSelected(i==settingsCategory); if(i==0&&app.backend!=null){ Drawable check=new ActionGlyph("check",successColor()); check.setBounds(0,0,dp(18),dp(18)); item.setCompoundDrawables(item.getCompoundDrawables()[0],null,check,null); item.setContentDescription("Connection: connected"); } categories.add(item); item.setMinHeight(dp(categoryHeight)); item.setMinimumHeight(dp(categoryHeight)); item.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(categoryHeight))); }
         TextView sectionTitle=text(formInfo,names[settingsCategory],18,false); sectionTitle.setPadding(0,0,0,0); sectionTitle.setTypeface(null,Typeface.BOLD);sectionTitle.setIncludeFontPadding(false);sectionTitle.setLayoutParams(new LinearLayout.LayoutParams(-1,dp((int)Math.ceil(24*getResources().getConfiguration().fontScale))));
-        if(settingsCategory==5&&landscape()&&getResources().getConfiguration().screenHeightDp<440)formInfo.setPadding(dp(12),dp(5),dp(12),dp(5));
+        if(settingsCategory==6&&landscape()&&getResources().getConfiguration().screenHeightDp<440)formInfo.setPadding(dp(12),dp(5),dp(12),dp(5));
         if(settingsCategory==0){
             TextView connection=smallNote(formInfo,app.backend==null?"Shizuku disconnected":"✓ Shizuku connected"); if(app.backend!=null) connection.setTextColor(successColor());
             button(formInfo,app.backend==null?"Connect Shizuku":"Connection settings",()->show(Page.CONNECT));
@@ -628,12 +638,16 @@ public class SwitcherActivity extends Activity {
             smallNote(formInfo,"Choose letter or PlayStation labels, calibrate Confirm or remap individual deck actions.");
         } else if(settingsCategory==2){
             LinearLayout themes=row(formInfo);for(String value:new String[]{"light","dark","oled","auto"}){Button option=button(themes,value.equals("auto")?"Auto":value.equals("oled")?"OLED":value.equals("light")?"Light":"Dark",()->{prefs().edit().putString("theme",value).apply();show(Page.SETTINGS);});option.setSelected(value.equals(prefs().getString("theme","dark")));option.setCompoundDrawables(null,null,null,null);option.setTextSize(12);option.setPadding(dp(16),dp(4),dp(16),dp(4));option.setMinHeight(dp(40));option.setMinimumHeight(dp(40));option.getLayoutParams().height=dp(40);((LinearLayout.LayoutParams)option.getLayoutParams()).topMargin=0;((LinearLayout.LayoutParams)option.getLayoutParams()).bottomMargin=0;}
-            AppearanceOptions behavior=new AppearanceOptions(this);formInfo.addView(behavior,new LinearLayout.LayoutParams(-1,-2));toggle(behavior,"Group apps",prefs().getBoolean("groupApps",true),()->{prefs().edit().putBoolean("groupApps",!prefs().getBoolean("groupApps",true)).apply();rebuildTasks();show(Page.SETTINGS);});toggle(behavior,"Stay open after clearing",!prefs().getBoolean("exitAfterBulk",true),()->{prefs().edit().putBoolean("exitAfterBulk",!prefs().getBoolean("exitAfterBulk",true)).apply();show(Page.SETTINGS);});closeVibration(behavior);for(int i=0;i<behavior.getChildCount();i++)((Button)behavior.getChildAt(i)).setTextSize(12);accentColors(formInfo);iconLookControls(formInfo,false);
+            accentColors(formInfo);iconLookControls(formInfo,false);
 
         } else if(settingsCategory==3){
+            if(DisplayResolver.dualScreen(this)){smallNote(formInfo,"Open TaskDeck on");LinearLayout screens=row(formInfo);String[] keys={DisplayResolver.MAIN,DisplayResolver.SECONDARY,DisplayResolver.LAST},labels={"Main display","Secondary display","Last used"};for(int i=0;i<keys.length;i++){String key=keys[i];Button option=button(screens,labels[i],()->{prefs().edit().putString(DisplayResolver.LAUNCH_SCREEN,key).apply();show(Page.SETTINGS);});option.setSelected(key.equals(prefs().getString(DisplayResolver.LAUNCH_SCREEN,DisplayResolver.SECONDARY)));option.setCompoundDrawables(null,null,null,null);option.setTextSize(12);}}
+            toggle(formInfo,"Group apps",prefs().getBoolean("groupApps",true),()->{prefs().edit().putBoolean("groupApps",!prefs().getBoolean("groupApps",true)).apply();rebuildTasks();show(Page.SETTINGS);});toggle(formInfo,"Stay open after clearing",!prefs().getBoolean("exitAfterBulk",true),()->{prefs().edit().putBoolean("exitAfterBulk",!prefs().getBoolean("exitAfterBulk",true)).apply();show(Page.SETTINGS);});closeVibration(formInfo);
+            smallNote(formInfo,"Group apps shows several windows of one app as a single card.");
+        } else if(settingsCategory==4){
             button(formInfo,"Add apps to Dock",this::showPicker); button(formInfo,"Dock / Background",()->show(Page.DOCKSTYLE)); button(formInfo,"Icons",()->show(Page.DOCKLOOK)); button(formInfo,"Dock behavior",()->show(Page.DOCKBEHAVIOR));
             smallNote(formInfo,QuickAccess.read(prefs()).size()+" saved / "+QuickAccess.limit(prefs())+" max · use Add apps to Dock to remove or trim extras.");
-        } else if(settingsCategory==4){
+        } else if(settingsCategory==5){
             toggle(formInfo,"RAM feedback",prefs().getBoolean("ramNotifications",true),()->{ boolean enabled=!prefs().getBoolean("ramNotifications",true); prefs().edit().putBoolean("ramNotifications",enabled).apply(); if(!enabled) getSystemService(NotificationManager.class).cancel(2); show(Page.SETTINGS); });
             toggle(formInfo,"Notification shortcut",shortcutVisible(),()->{ if(shortcutVisible()){ getSystemService(NotificationManager.class).cancel(1); prefs().edit().putBoolean("pendingNotificationShortcut",false).apply(); } else shortcutNotification(); show(Page.SETTINGS); });
             LinearLayout actions=row(formInfo); button(actions,"Test feedback",this::testFeedback); button(actions,"Permissions",()->startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName())));

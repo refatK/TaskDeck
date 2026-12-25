@@ -143,7 +143,7 @@ public class TaskDeckApp extends Application {
         android.content.SharedPreferences preferences=getSharedPreferences("settings",MODE_PRIVATE);
         if(!preferences.contains("shortcutChord")) preferences.edit().putBoolean("shortcutEnabled",false).apply();
         preferences.registerOnSharedPreferenceChangeListener(shortcutSettingsListener);
-        if(preferences.contains("shortcutChord")||preferences.contains("quickSwitchChord")) publishShortcutSettings(preferences);
+        if(preferences.contains("shortcutChord")||preferences.contains("quickSwitchChord")||preferences.contains(DisplayResolver.LAUNCH_SCREEN)) publishShortcutSettings(preferences);
         BroadcastReceiver hotkeyConnection=new BroadcastReceiver(){
             @Override public void onReceive(Context context,Intent intent){
                 if(recordingShortcut) publishRecording();
@@ -161,6 +161,8 @@ public class TaskDeckApp extends Application {
         values.putBoolean(HotkeyStateProvider.DECK_ENABLED,prefs.getBoolean(HotkeyStateProvider.DECK_ENABLED,false));
         values.putString(HotkeyStateProvider.SWAP_CHORD,prefs.getString(HotkeyStateProvider.SWAP_CHORD,""));
         values.putBoolean(HotkeyStateProvider.SWAP_ENABLED,prefs.getBoolean(HotkeyStateProvider.SWAP_ENABLED,false));
+        values.putString(DisplayResolver.LAUNCH_SCREEN,prefs.getString(DisplayResolver.LAUNCH_SCREEN,DisplayResolver.SECONDARY));
+        values.putInt(DisplayResolver.LAST_DISPLAY,prefs.getInt(DisplayResolver.LAST_DISPLAY,DisplayResolver.NONE));
         publishHotkeyState("configuration",values);
     }
 
