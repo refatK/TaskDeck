@@ -58,6 +58,11 @@ final class ScreenSections {
         int here=section(task,order,order.get(0));
         return here==order.get(0)?order.get(1):order.get(0);
     }
+    /** How far a card has been dragged toward the screen it would move to (negative: away). The top screen is above in STACKED and ROWS, and on the left in COLUMNS. */
+    static float swipeToward(Arrangement arrangement,boolean towardTop,float dx,float dy){
+        float along=arrangement==Arrangement.COLUMNS?dx:dy;
+        return towardTop?-along:along;
+    }
     /** Front app of a screen: its frontmost task by layer (TaskDeck itself is never listed), else the most recent running one; none when a launcher is in front there. */
     static JSONObject front(List<JSONObject> tasks,int display){
         JSONObject front=null;

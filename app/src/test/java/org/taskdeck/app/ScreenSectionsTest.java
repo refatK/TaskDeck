@@ -39,6 +39,15 @@ public class ScreenSectionsTest {
         assertEquals(-1,ScreenSections.moveTarget(task("LocalSend",-1).put("lastDisplayId",2),MAIN_TOP)); assertEquals(-1,ScreenSections.moveTarget(task("Virtual",9),MAIN_TOP));
         assertEquals(-1,ScreenSections.moveTarget(task("Launcher",0).put("launcher",true),MAIN_TOP)); assertEquals(-1,ScreenSections.moveTarget(task("Game",0),List.of(0)));
     }
+    @Test public void swipingTowardTheOtherSectionMovesTheCard() {
+        // Stacked sections and Cards rows: the top screen is above, so up moves to the top screen.
+        assertEquals(120f,ScreenSections.swipeToward(ScreenSections.Arrangement.STACKED,true,5,-120),0f);
+        assertEquals(-120f,ScreenSections.swipeToward(ScreenSections.Arrangement.STACKED,false,5,-120),0f);
+        assertEquals(80f,ScreenSections.swipeToward(ScreenSections.Arrangement.ROWS,false,-200,80),0f);
+        // List columns: the top screen is the left column, so left moves to the top screen and vertical drags do nothing.
+        assertEquals(90f,ScreenSections.swipeToward(ScreenSections.Arrangement.COLUMNS,true,-90,300),0f);
+        assertEquals(90f,ScreenSections.swipeToward(ScreenSections.Arrangement.COLUMNS,false,90,-300),0f);
+    }
     @Test public void swapUsesTheMostRecentRunningAppOnEachScreen() throws Exception {
         List<JSONObject> recents=List.of(task("Stopped",-1),task("Game",0),task("Home",2).put("home",true),task("Notes",2),task("Older",0));
         assertEquals("Game",ScreenSections.front(recents,0).optString("label"));

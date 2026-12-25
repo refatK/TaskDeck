@@ -540,6 +540,7 @@ public class SwitcherActivity extends Activity {
             card.setContentDescription(task.optString("label")+(isCurrent(task.optString("package"))?", Current app":"")+(screenTag!=null?", "+screenTag:"")+(failedPackage(task.optString("package"))?", Close not confirmed; retry with "+ControllerBindings.badge(prefs(),"close"):""));
             card.setOnClickListener(v->{ dockZone=false; selection.select(task.optInt("id")); toolZone=false; markSelection(); openSelected(); });
             card.setOnLongClickListener(v->{ dockZone=false; selection.select(task.optInt("id")); toolZone=false; markSelection(); protectSelected(); return true; });
+            swipeToMove(card,task);
             cards.add(card);
         }
         if(screenColumns){ View line=new View(this); line.setBackgroundColor(theme.muted); line.setAlpha(.45f); line.setTag("sectionDivider"); line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); appContent.addView(line,new FrameLayout.LayoutParams(dp(1),-1,Gravity.CENTER_HORIZONTAL)); }
@@ -547,6 +548,39 @@ public class SwitcherActivity extends Activity {
         markSelection();
     }
     /** Cards view on a split device: top-screen row above bottom-screen row, each scrolling on its own, with a thin line between. */
+    /** Touch: drag a card toward the other screen's section to move it there (up/down when sections are stacked or in rows, left/right between the List columns). A vertical drag still scrolls a grid that scrolls. */
+    private void swipeToMove(View card,JSONObject task){
+        int target=sections!=null&&sections.split?ScreenSections.moveTarget(task,screenOrder):-1; if(target<0) return;
+        ScreenSections.Arrangement arrangement=sections.arrangement; boolean vertical=arrangement!=ScreenSections.Arrangement.COLUMNS,towardTop=target==screenOrder.get(0);
+        int slop=android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+        card.setOnTouchListener(new View.OnTouchListener(){
+            float startX,startY; boolean dragging,scrolls;
+            float threshold(View v){ return Math.max(dp(48),(vertical?v.getHeight():v.getWidth())*.3f); }
+            @Override public boolean onTouch(View v,MotionEvent e){
+                int action=e.getActionMasked(); float dx=e.getRawX()-startX,dy=e.getRawY()-startY;
+                if(action==MotionEvent.ACTION_DOWN){ startX=e.getRawX(); startY=e.getRawY(); dragging=false; scrolls=vertical&&appScroll!=null&&(appScroll.canScrollVertically(1)||appScroll.canScrollVertically(-1)); return false; }
+                if(action==MotionEvent.ACTION_MOVE){
+                    float along=vertical?dy:dx,across=vertical?dx:dy;
+                    if(!dragging){
+                        if(scrolls||Math.abs(along)<slop||Math.abs(along)<Math.abs(across)) return false;
+                        // Take the gesture: stop parents scrolling, and cancel the card's press and long-press.
+                        dragging=true; v.getParent().requestDisallowInterceptTouchEvent(true); MotionEvent cancel=MotionEvent.obtain(e); cancel.setAction(MotionEvent.ACTION_CANCEL); v.onTouchEvent(cancel); cancel.recycle(); v.setTranslationZ(dp(8));
+                    }
+                    float toward=ScreenSections.swipeToward(arrangement,towardTop,dx,dy),shown=toward>0?along:along*.25f;
+                    if(vertical) v.setTranslationY(shown); else v.setTranslationX(shown);
+                    v.setAlpha(1-Math.min(.4f,Math.max(0,toward)/threshold(v)*.4f)); return true;
+                }
+                if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+                    if(!dragging) return false; dragging=false;
+                    boolean move=action==MotionEvent.ACTION_UP&&ScreenSections.swipeToward(arrangement,towardTop,dx,dy)>=threshold(v);
+                    v.animate().translationX(0).translationY(0).translationZ(0).alpha(1).setDuration(150).start();
+                    if(move){ dockZone=false; toolZone=false; selection.select(task.optInt("id")); markSelection(); confirmMove(()->moveTask(task,target)); }
+                    return true;
+                }
+                return false;
+            }
+        });
+    }
     private LinearLayout[] splitCardRows(){
         LinearLayout stack=new LinearLayout(this); stack.setOrientation(LinearLayout.VERTICAL); appContent.addView(stack,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout[] result=new LinearLayout[2];
