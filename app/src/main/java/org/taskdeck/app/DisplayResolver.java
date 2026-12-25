@@ -10,6 +10,8 @@ import android.os.Bundle;
 import android.view.Display;
 import java.util.ArrayList;
 import java.util.List;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /** Picks the screen TaskDeck opens on and which screen is on top. Single-screen devices keep Android's default placement. */
 final class DisplayResolver {
@@ -20,6 +22,8 @@ final class DisplayResolver {
     static final String MAIN="main", SECONDARY="secondary";
     /** dockScreen: where Dock apps that are not running open; SAME keeps Android's default, TaskDeck's own screen. */
     static final String DOCK_SCREEN="dockScreen", SAME="same";
+    /** taskScreens: JSON map of recent task ID to the screen it was last seen on, so an app Android stopped reopens there. Not backed up. */
+    static final String TASK_SCREENS="taskScreens";
     static final int NONE=Display.INVALID_DISPLAY;
 
     private DisplayResolver(){}
@@ -72,6 +76,24 @@ final class DisplayResolver {
         if(screens.size()<2) return NONE;
         List<Integer> order=order(screens,topDisplay);
         return order.get(0)==current?order.get(1):order.get(1)==current?order.get(0):NONE;
+    }
+
+    /** Running tasks update their screen; tasks that left recents (closed in TaskDeck, a launcher or Recents) are forgotten. */
+    static JSONObject rememberTasks(JSONObject old,List<JSONObject> tasks,List<Integer> screens){
+        JSONObject next=new JSONObject();
+        for(JSONObject task:tasks){
+            String id=String.valueOf(task.optInt("id",-1)); int display=task.optInt("displayId",NONE);
+            try { if(task.optBoolean("running") && screens.contains(display)) next.put(id,display); else if(old.has(id)) next.put(id,old.optInt(id)); }
+            catch(JSONException ignored){}
+        }
+        return next;
+    }
+
+    /** Screen to restart a stopped task on, or NONE to let Android choose. Running tasks always keep their own screen. */
+    static int reopen(JSONObject remembered,JSONObject task,List<Integer> screens){
+        if(task.optBoolean("running",true) || screens.size()<2) return NONE;
+        int display=remembered.optInt(String.valueOf(task.optInt("id",-1)),NONE);
+        return screens.contains(display)?display:NONE;
     }
 
     static int target(Context context,SharedPreferences prefs){

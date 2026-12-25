@@ -85,6 +85,11 @@ public class TaskBackend extends ITaskBackend.Stub {
         // Protect every discovered IME; avoid ContentResolver, which is unsupported in UserService.
         return !protectedPackages.contains("!input-method-discovery-unavailable") && !home.isEmpty() && TaskPolicy.canRemove(name,false,taskUser,user(),"","",protectedPackages);
     }
+    private boolean displayExists(int id){
+        android.hardware.display.DisplayManager displays=context.getSystemService(android.hardware.display.DisplayManager.class);
+        if(displays!=null) for(android.view.Display display:displays.getDisplays()) if(display.getDisplayId()==id) return true;
+        return false;
+    }
     private TaskInfo find(int id,String expected) throws Exception {
         for(TaskInfo task:tasks()) if(task.taskId==id && packageOf(task).equals(expected)) return task;
         throw new IllegalStateException("Task changed or is no longer available. Refresh and try again.");
@@ -157,7 +162,7 @@ public class TaskBackend extends ITaskBackend.Stub {
                     .put("displayId",displayOf(task)).put("running",task.isRunning));
             }
             String warning=home.isEmpty()?"HOME discovery unavailable":protectedApps.contains("!input-method-discovery-unavailable")?"Keyboard discovery unavailable":"";
-            return new JSONObject().put("uid",android.os.Process.myUid()).put("sdk",Build.VERSION.SDK_INT).put("backendVersion",10).put("tasks",rows)
+            return new JSONObject().put("uid",android.os.Process.myUid()).put("sdk",Build.VERSION.SDK_INT).put("backendVersion",11).put("tasks",rows)
                 .put("protectionWarning",warning).put("previousTask",previousTask(recent,home)).toString();
         } catch(Exception failure){ return error(failure); }
     }
@@ -179,10 +184,16 @@ public class TaskBackend extends ITaskBackend.Stub {
             return new JSONObject().put("samples",rows).put("backgroundApps",background).toString();
         } catch(Exception failure){ return error(failure); }
     }
-    @Override public synchronized String openTask(int id,String expected) {
+    @Override public synchronized String openTask(int id,String expected) { return openTaskOn(id,expected,-1); }
+    /** A task that is no longer running restarts on displayId (the screen it was last seen on); running tasks keep their own display. */
+    @Override public synchronized String openTaskOn(int id,String expected,int displayId) {
         try {
-            find(id,expected);
-            Object result=call(manager(),"startActivityFromRecents",new Class[]{int.class,Bundle.class},id,null);
+            TaskInfo task=find(id,expected); Bundle options=null;
+            if(displayId>=0 && !task.isRunning){
+                if(!displayExists(displayId)) throw new IllegalArgumentException("Display "+displayId+" is not connected.");
+                options=android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle();
+            }
+            Object result=call(manager(),"startActivityFromRecents",new Class[]{int.class,Bundle.class},id,options);
             if(!(result instanceof Integer) || (((Integer)result)!=0 && ((Integer)result)!=2 && ((Integer)result)!=3)) throw new IllegalStateException("Android did not confirm task start: "+result);
             return "{}";
         } catch(Exception e) { return error(e); }

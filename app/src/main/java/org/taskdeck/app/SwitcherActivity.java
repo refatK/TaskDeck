@@ -282,7 +282,8 @@ public class SwitcherActivity extends Activity {
         ITaskBackend backend=app.backend;
         if(backend!=null) for(JSONObject task:rawTasks) if(pkg.equals(task.optString("package"))){
             busy=true;
-            app.request("Open dock app",5000,()->new JSONObject(backend.openTask(task.optInt("id"),pkg)),result->{
+            int screen=reopenScreen(task);
+            app.request("Open dock app",5000,()->new JSONObject(openRecent(backend,task,screen)),result->{
                 busy=false;
                 if(isDestroyed()||isFinishing()) return;
                 if(!result.has("error")) finish(); else launchFavoriteFresh(pkg);
@@ -900,7 +901,7 @@ public class SwitcherActivity extends Activity {
             app.status="Connected · backend "+result.optInt("backendVersion",10)+" · UID "+result.optInt("uid")+" · Android API "+result.optInt("sdk");
             if(!result.optString("protectionWarning").isEmpty()) feedback=result.optString("protectionWarning")+" · protection cannot be checked";
             rawTasks.clear(); backgroundApps.clear(); JSONArray rows=result.optJSONArray("tasks");
-            if(rows!=null) for(int i=0;i<rows.length();i++){ JSONObject task=rows.optJSONObject(i); if(task!=null){ try { task.put("recentRank",i); } catch(JSONException ignored){} rawTasks.add(task); } }
+            if(rows!=null) for(int i=0;i<rows.length();i++){ JSONObject task=rows.optJSONObject(i); if(task!=null){ try { task.put("recentRank",i); } catch(JSONException ignored){} rawTasks.add(task); } } rememberScreens();
             if(captureEntry){ entryTask=result.optJSONObject("previousTask"); captureEntry=false; }
             rebuildTasks(); memoryStatus="RAM loading; tasks ready";if(pendingBulk!=0&&page==Page.APPS){int action=pendingBulk;pendingBulk=0;pendingRefresh=false;if(action==1)closeAll();else closeOthers();return;}
             requestRamSample();
@@ -932,9 +933,22 @@ public class SwitcherActivity extends Activity {
         }
         openWindow(task);
     }
+    private JSONObject taskScreens(){ try { return new JSONObject(prefs().getString(DisplayResolver.TASK_SCREENS,"{}")); } catch(JSONException broken){ return new JSONObject(); } }
+    /** Remembers each recent task's screen while it runs, so it reopens and is listed there after Android stops it. */
+    private void rememberScreens(){
+        List<Integer> screens=DisplayResolver.screens(this); if(screens.size()<2) return;
+        JSONObject remembered=DisplayResolver.rememberTasks(taskScreens(),rawTasks,screens); String next=remembered.toString();
+        if(!next.equals(prefs().getString(DisplayResolver.TASK_SCREENS,"{}"))) prefs().edit().putString(DisplayResolver.TASK_SCREENS,next).apply();
+        // Stopped apps are listed under the screen they were last on.
+        for(JSONObject task:rawTasks){ int screen=DisplayResolver.reopen(remembered,task,screens); if(screen!=DisplayResolver.NONE) try { task.put("lastDisplayId",screen); } catch(JSONException ignored){} }
+    }
+    private int reopenScreen(JSONObject task){ return DisplayResolver.reopen(taskScreens(),task,DisplayResolver.screens(this)); }
+    private static String openRecent(ITaskBackend backend,JSONObject task,int screen) throws RemoteException {
+        return screen==DisplayResolver.NONE?backend.openTask(task.optInt("id"),task.optString("package")):backend.openTaskOn(task.optInt("id"),task.optString("package"),screen);
+    }
     private void openWindow(JSONObject task){
-        ITaskBackend backend=app.backend; if(backend==null||busy) return; busy=true;
-        app.request("Open app",5000,()->new JSONObject(backend.openTask(task.optInt("id"),task.optString("package"))),result->{
+        ITaskBackend backend=app.backend; if(backend==null||busy) return; busy=true; int screen=reopenScreen(task);
+        app.request("Open app",5000,()->new JSONObject(openRecent(backend,task,screen)),result->{
             busy=false; if(isDestroyed()) return; if(!result.has("error")) finish(); else { feedback=result.optString("error"); updateStatus(); }
         });
     }
@@ -1116,7 +1130,7 @@ public class SwitcherActivity extends Activity {
         });
     }
     private void returnToPrevious(ITaskBackend backend,JSONObject previous){
-        busy=true; app.request("Return to previous app",5000,()->new JSONObject(backend.openTask(previous.optInt("id"),previous.optString("package"))),result->{
+        busy=true; int screen=reopenScreen(previous); app.request("Return to previous app",5000,()->new JSONObject(openRecent(backend,previous,screen)),result->{
             busy=false; if(isDestroyed()) return; if(!result.has("error")) finish(); else {Toast.makeText(this,"Could not return to previous app",Toast.LENGTH_SHORT).show();startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));finish();}
         });
     }

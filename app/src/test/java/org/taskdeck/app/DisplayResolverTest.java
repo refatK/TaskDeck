@@ -47,6 +47,21 @@ public class DisplayResolverTest {
         assertEquals(DisplayResolver.NONE,DisplayResolver.other(List.of(0,4,7),7,"main"));
         assertEquals(DisplayResolver.NONE,DisplayResolver.other(List.of(0),0,"main"));
     }
+    private static JSONObject task(int id,int display,boolean running) throws JSONException { return new JSONObject().put("id",id).put("displayId",display).put("running",running); }
+    @Test public void stoppedTasksReopenOnTheirLastScreenUntilTheyAreClosed() throws Exception {
+        JSONObject seen=DisplayResolver.rememberTasks(new JSONObject(),List.of(task(5,2,true),task(6,0,true),task(7,-1,false)),DUO);
+        assertEquals("{\"5\":2,\"6\":0}",seen.toString());
+        // Android stops task 5: it keeps its last screen while it stays in recents.
+        JSONObject stopped=DisplayResolver.rememberTasks(seen,List.of(task(5,-1,false),task(6,0,true)),DUO);
+        assertEquals(2,DisplayResolver.reopen(stopped,task(5,-1,false),DUO));
+        assertEquals(DisplayResolver.NONE,DisplayResolver.reopen(stopped,task(6,0,true),DUO));
+        assertEquals(DisplayResolver.NONE,DisplayResolver.reopen(stopped,task(7,-1,false),DUO));
+        // Closing removes the task from recents, so its screen is forgotten.
+        JSONObject closed=DisplayResolver.rememberTasks(stopped,List.of(task(6,0,true)),DUO);
+        assertFalse(closed.has("5"));
+        assertEquals(DisplayResolver.NONE,DisplayResolver.reopen(stopped,task(5,-1,false),List.of(0)));
+        assertEquals(DisplayResolver.NONE,DisplayResolver.reopen(stopped,task(5,-1,false),List.of(0,4)));
+    }
     @Test public void screenSettingsAreBackedUpAndValidated() throws Exception {
         JSONObject settings=new JSONObject().put("launchScreen","top").put("topDisplay","secondary").put("dockScreen","bottom");
         String document=new JSONObject().put("format","TaskDeck settings").put("version",1).put("settings",settings).toString();

@@ -26,8 +26,13 @@ final class ScreenSections {
 
     private static Set<Integer> displays(JSONObject task){
         Set<Integer> result=new LinkedHashSet<>(); JSONArray members=task.optJSONArray("members");
-        if(members==null) result.add(task.optInt("displayId",-1)); else for(int i=0;i<members.length();i++){ JSONObject member=members.optJSONObject(i); if(member!=null) result.add(member.optInt("displayId",-1)); }
+        if(members==null) result.add(display(task)); else for(int i=0;i<members.length();i++){ JSONObject member=members.optJSONObject(i); if(member!=null) result.add(display(member)); }
         return result;
+    }
+    /** A stopped task has no display; use the screen TaskDeck last saw it on (lastDisplayId) when known. */
+    private static int display(JSONObject task){
+        int display=task.optInt("displayId",-1);
+        return display<0&&!task.optBoolean("running",true)?task.optInt("lastDisplayId",-1):display;
     }
     private static boolean running(JSONObject task){
         JSONArray members=task.optJSONArray("members"); if(members==null) return task.optBoolean("running",true);
@@ -39,12 +44,13 @@ final class ScreenSections {
         Set<Integer> known=displays(task); known.retainAll(order);
         return known.size()==1?known.iterator().next():main;
     }
-    /** Card tag, or null: why a card sits in the main display's section without being only there. */
+    /** Card tag, or null: a stopped app, or why a card sits in the main display's section without being only there. */
     static String tag(JSONObject task,List<Integer> order){
+        if(!running(task)) return "Not running";
         Set<Integer> known=displays(task); known.retainAll(order);
         if(known.size()>1) return "Both screens";
         if(!known.isEmpty()) return null;
-        return running(task)?"Other display":"Not running";
+        return "Other display";
     }
     /** Stable: top section first, keeping the user's sort order inside each section. */
     static List<JSONObject> arrange(List<JSONObject> tasks,List<Integer> order,int main){

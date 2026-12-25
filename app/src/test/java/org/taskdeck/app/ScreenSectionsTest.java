@@ -24,6 +24,14 @@ public class ScreenSectionsTest {
         assertEquals("Other display",ScreenSections.tag(task("Virtual",9),MAIN_TOP));
         assertNull(ScreenSections.tag(task("Game",0),MAIN_TOP)); assertNull(ScreenSections.tag(group("Notes",2,2),MAIN_TOP));
     }
+    @Test public void stoppedAppsAreListedUnderTheScreenTheyWereLastOn() throws Exception {
+        JSONObject localSend=task("LocalSend",-1).put("lastDisplayId",2),unknown=task("Settings",-1);
+        assertEquals(2,ScreenSections.section(localSend,MAIN_TOP,0)); assertEquals(0,ScreenSections.section(unknown,MAIN_TOP,0));
+        assertEquals("Not running",ScreenSections.tag(localSend,MAIN_TOP)); assertEquals("Not running",ScreenSections.tag(unknown,MAIN_TOP));
+        assertEquals(List.of("Settings","Game","LocalSend"),labels(ScreenSections.arrange(List.of(localSend,unknown,task("Game",0)),MAIN_TOP,0)));
+        // A running task's live display always wins over a remembered one.
+        assertEquals(0,ScreenSections.section(task("Game",0).put("lastDisplayId",2),MAIN_TOP,0));
+    }
     @Test public void topSectionFollowsTheTopScreenSetting() throws Exception {
         List<JSONObject> sorted=List.of(task("Game",0),task("Obtainium",2),group("Cocoon",0,2));
         assertEquals(List.of("Obtainium","Game","Cocoon"),labels(ScreenSections.arrange(sorted,MAIN_BOTTOM,0)));
