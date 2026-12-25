@@ -33,12 +33,26 @@ public class DisplayResolverTest {
         assertEquals(2,DisplayResolver.choose(DUO,"last",9,"main"));
         assertEquals(0,DisplayResolver.choose(DUO,"last",DisplayResolver.NONE,"secondary"));
     }
+    @Test public void dockAppsFollowTaskDeckUnlessAScreenIsChosen(){
+        assertEquals(DisplayResolver.NONE,DisplayResolver.dock(DUO,"same","main"));
+        assertEquals(DisplayResolver.NONE,DisplayResolver.dock(DUO,null,"main"));
+        assertEquals(0,DisplayResolver.dock(DUO,"top","main"));
+        assertEquals(2,DisplayResolver.dock(DUO,"bottom","main"));
+        assertEquals(0,DisplayResolver.dock(DUO,"bottom","secondary"));
+        assertEquals(DisplayResolver.NONE,DisplayResolver.dock(List.of(0),"top","main"));
+    }
+    @Test public void otherScreenIsTheTopOrBottomScreenTaskDeckIsNotOn(){
+        assertEquals(0,DisplayResolver.other(DUO,2,"main"));
+        assertEquals(2,DisplayResolver.other(DUO,0,"secondary"));
+        assertEquals(DisplayResolver.NONE,DisplayResolver.other(List.of(0,4,7),7,"main"));
+        assertEquals(DisplayResolver.NONE,DisplayResolver.other(List.of(0),0,"main"));
+    }
     @Test public void screenSettingsAreBackedUpAndValidated() throws Exception {
-        JSONObject settings=new JSONObject().put("launchScreen","top").put("topDisplay","secondary");
+        JSONObject settings=new JSONObject().put("launchScreen","top").put("topDisplay","secondary").put("dockScreen","bottom");
         String document=new JSONObject().put("format","TaskDeck settings").put("version",1).put("settings",settings).toString();
         JSONObject clean=SettingsBackup.validate(document);
         assertEquals("top",clean.getString("launchScreen")); assertEquals("secondary",clean.getString("topDisplay"));
-        for(String[] bad:new String[][]{{"launchScreen","main"},{"topDisplay","bottom"}}){
+        for(String[] bad:new String[][]{{"launchScreen","main"},{"topDisplay","bottom"},{"dockScreen","last"},{"coveredScreen","suspend"},{"suspendOnOpen","true"}}){
             JSONObject values=new JSONObject().put(bad[0],bad[1]);
             String invalid=new JSONObject().put("format","TaskDeck settings").put("version",1).put("settings",values).toString();
             assertThrows(JSONException.class,()->SettingsBackup.validate(invalid));

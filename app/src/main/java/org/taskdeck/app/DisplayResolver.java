@@ -18,6 +18,8 @@ final class DisplayResolver {
     static final String TOP="top", BOTTOM="bottom", LAST="last";
     /** topDisplay values: the main display is on top by default; add-on screens can put it at the bottom. */
     static final String MAIN="main", SECONDARY="secondary";
+    /** dockScreen: where Dock apps that are not running open; SAME keeps Android's default, TaskDeck's own screen. */
+    static final String DOCK_SCREEN="dockScreen", SAME="same";
     static final int NONE=Display.INVALID_DISPLAY;
 
     private DisplayResolver(){}
@@ -58,15 +60,30 @@ final class DisplayResolver {
         return order.get(1);
     }
 
+    /** Screen for a Dock app that is not running yet; NONE leaves it on TaskDeck's screen. */
+    static int dock(List<Integer> screens,String mode,String topDisplay){
+        if(screens.size()<2 || !screens.contains(Display.DEFAULT_DISPLAY)) return NONE;
+        List<Integer> order=order(screens,topDisplay);
+        return TOP.equals(mode)?order.get(0):BOTTOM.equals(mode)?order.get(1):NONE;
+    }
+
+    /** The top or bottom screen that TaskDeck is not on, or NONE when it is on neither. */
+    static int other(List<Integer> screens,int current,String topDisplay){
+        if(screens.size()<2) return NONE;
+        List<Integer> order=order(screens,topDisplay);
+        return order.get(0)==current?order.get(1):order.get(1)==current?order.get(0):NONE;
+    }
+
     static int target(Context context,SharedPreferences prefs){
         return choose(screens(context),prefs.getString(LAUNCH_SCREEN,BOTTOM),prefs.getInt(LAST_DISPLAY,NONE),prefs.getString(TOP_DISPLAY,MAIN));
     }
 
     /** Launch options for the preferred screen, or null when Android should decide. */
     static Bundle options(Context context,SharedPreferences prefs){
-        int display=target(context,prefs);
-        return display==NONE?null:ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle();
+        return on(target(context,prefs));
     }
+
+    static Bundle on(int display){ return display==NONE?null:ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle(); }
 
     @SuppressWarnings("deprecation")
     static int current(Activity activity){

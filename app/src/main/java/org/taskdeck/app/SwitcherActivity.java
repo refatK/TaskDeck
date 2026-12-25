@@ -120,20 +120,65 @@ public class SwitcherActivity extends Activity {
     @Override public Object onRetainNonConfigurationInstance(){ return entryTask; }
     @Override public void onSaveInstanceState(Bundle out){ out.putString("page",page.name()); out.putInt("setupStep",setupStep); out.putInt("settingsCategory",settingsCategory); out.putInt("ramPage",ramPage); out.putString("pickerReturn",pickerReturn.name()); out.putBoolean("recordingQuickSwap",recordingQuickSwitch);out.putBoolean("inlineCapture",inlineCapture);out.putBoolean("inlineConfirm",inlineConfirm);if(undoDock!=null){out.putStringArrayList("undoDock",new ArrayList<>(undoDock));out.putString("undoStyle",undoStyle);out.putBoolean("undoSwap",undoSwap);out.putLong("undoUntil",undoUntil);}if(pendingImport!=null)out.putString("pendingImport",pendingImport.toString());out.putInt("importPage",importPage);out.putLong("memorySampleAt",memorySampleAt);out.putBoolean("screenCheckPending",screenCheckPending);super.onSaveInstanceState(out); }
     @Override protected void onResume(){
-        super.onResume();resumed=true;if(screenCheckPending){screenCheckPending=false;moveToPreferredScreen(getIntent());}int shownOn=DisplayResolver.current(this);if(shownOn!=DisplayResolver.NONE)prefs().edit().putInt(DisplayResolver.LAST_DISPLAY,shownOn).apply();if(packageUiDirty){renderDock();packageUiDirty=false;} app.setShortcutRecording(inlineCapture||inlineConfirm||page==Page.CHORD || page==Page.CONFIRM || page==Page.BIND);
+        super.onResume();resumed=true;if(screenCheckPending){screenCheckPending=false;if(!moveToPreferredScreen(getIntent()))afterOpen(getIntent());}int shownOn=DisplayResolver.current(this);if(shownOn!=DisplayResolver.NONE)prefs().edit().putInt(DisplayResolver.LAST_DISPLAY,shownOn).apply();if(packageUiDirty){renderDock();packageUiDirty=false;} app.setShortcutRecording(inlineCapture||inlineConfirm||page==Page.CHORD || page==Page.CONFIRM || page==Page.BIND);
         app.changed=this::connectionChanged; app.verifyLiveAccess(); if(page==Page.SETUP || page==Page.SETTINGS || page==Page.SHORTCUTS) show(page);main.removeCallbacks(ramTick);main.post(ramTick); updateStatus();
         if(app.backend!=null) refresh(); else app.connect(false);
     }
-    @Override protected void onPause(){resumed=false;main.removeCallbacks(ramTick); app.changed=null; app.setShortcutRecording(false); stopStick(); super.onPause(); }
+    @Override protected void onPause(){resumed=false;main.removeCallbacks(ramTick);main.removeCallbacks(coverCheck); app.changed=null; app.setShortcutRecording(false); stopStick(); super.onPause(); }
     @Override protected void onNewIntent(Intent intent){ super.onNewIntent(intent); setIntent(intent); if(intent.getBooleanExtra("controllerEntry",false)) controllerMode=true; resetSelection=true; captureEntry=true; entryTask=null; show(prefs().getBoolean("setupComplete",false)?Page.APPS:Page.SETUP); if(app.backend!=null) refresh(); screenCheckPending=true; }
     private boolean screenCheckPending;
     /** Launcher and notification entry points cannot pick a screen, so move to the preferred one once per launch. Checked on resume and kept across the recreation a display move causes, because onNewIntent still reports the old display. */
-    private void moveToPreferredScreen(Intent intent){
-        if(intent==null||intent.getBooleanExtra("screenRedirect",false)||DisplayResolver.LAST.equals(prefs().getString(DisplayResolver.LAUNCH_SCREEN,DisplayResolver.BOTTOM))) return;
+    private boolean moveToPreferredScreen(Intent intent){
+        if(intent==null||intent.getBooleanExtra("screenRedirect",false)||DisplayResolver.LAST.equals(prefs().getString(DisplayResolver.LAUNCH_SCREEN,DisplayResolver.BOTTOM))) return false;
         int target=DisplayResolver.target(this,prefs()),current=DisplayResolver.current(this);
-        if(target==DisplayResolver.NONE||current==DisplayResolver.NONE||target==current) return;
-        try { startActivity(new Intent(intent).setClass(this,SwitcherActivity.class).putExtra("screenRedirect",true).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK),DisplayResolver.options(this,prefs())); }
-        catch(RuntimeException failure){ android.util.Log.w("TaskDeckDisplay","Could not move TaskDeck to display "+target,failure); }
+        if(target==DisplayResolver.NONE||current==DisplayResolver.NONE||target==current) return false;
+        return relaunchOn(intent,target,null);
+    }
+    private boolean relaunchOn(Intent intent,int display,String step){
+        Intent again=new Intent(intent).setClass(this,SwitcherActivity.class).putExtra("screenRedirect",true).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);if(step!=null)again.putExtra(step,true);
+        try { startActivity(again,DisplayResolver.on(display)); return true; }
+        catch(RuntimeException failure){ android.util.Log.w("TaskDeckDisplay","Could not move TaskDeck to display "+display,failure); return false; }
+    }
+    /** Once a launch has settled on its screen, make sure no other app's window hides TaskDeck. */
+    private void afterOpen(Intent intent){
+        main.removeCallbacks(coverCheck);coverTries=0;openedAt=SystemClock.uptimeMillis();
+        if(intent==null||!DisplayResolver.dualScreen(this)) return;
+        if(Build.VERSION.SDK_INT>=35&&!intent.getBooleanExtra("covered",false)) main.postDelayed(coverCheck,100);
+    }
+    private final Runnable coverCheck=this::checkCovered;
+    private int coverTries; private long focusedAt,openedAt; private boolean presented; private java.util.function.Consumer<Boolean> presentation;
+    /** A Presentation window (dual-screen emulators draw their second screen this way) sits above apps and keeps TaskDeck's focus while hiding it. Android 15+ reports whether TaskDeck is actually on screen; visible windows report within ~10 ms of focus, so 150 ms without a report means covered. */
+    private void checkCovered(){
+        if(!resumed||presented) return;
+        Intent intent=getIntent();
+        // A suspended app needs about a second to pause and remove its window.
+        if(!hasWindowFocus()||SystemClock.uptimeMillis()-Math.max(focusedAt,openedAt)<(intent.getBooleanExtra("suspended",false)?2500:150)){ if(++coverTries<40) main.postDelayed(coverCheck,100); return; }
+        // A chosen screen (top/bottom) is kept by suspending the covering app; Last used has no fixed screen, so it moves instead.
+        if(!DisplayResolver.LAST.equals(prefs().getString(DisplayResolver.LAUNCH_SCREEN,DisplayResolver.BOTTOM))&&!intent.getBooleanExtra("suspended",false)&&suspendOtherScreen(intent)) return;
+        int other=DisplayResolver.other(DisplayResolver.screens(this),DisplayResolver.current(this),prefs().getString(DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN));
+        if(other!=DisplayResolver.NONE) relaunchOn(intent,other,"covered");
+    }
+    /** Goes Home on the other screen (most games pause), then brings TaskDeck back so the controller stays with it. */
+    private boolean suspendOtherScreen(Intent intent){
+        int current=DisplayResolver.current(this),other=DisplayResolver.other(DisplayResolver.screens(this),current,prefs().getString(DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN));
+        if(other==DisplayResolver.NONE) return false;
+        Intent home=new Intent(Intent.ACTION_MAIN).addCategory(other==Display.DEFAULT_DISPLAY?Intent.CATEGORY_HOME:Intent.CATEGORY_SECONDARY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        android.content.pm.ResolveInfo resolved=getPackageManager().resolveActivity(home,PackageManager.MATCH_DEFAULT_ONLY);
+        if(resolved!=null&&resolved.activityInfo!=null&&!"android".equals(resolved.activityInfo.packageName)) home.setPackage(resolved.activityInfo.packageName);
+        try { startActivity(home,DisplayResolver.on(other)); }
+        catch(RuntimeException failure){ android.util.Log.w("TaskDeckDisplay","Could not go Home on display "+other,failure); return false; }
+        return relaunchOn(intent,current,"suspended");
+    }
+    @Override public void onAttachedToWindow(){
+        super.onAttachedToWindow();
+        if(Build.VERSION.SDK_INT<35||presentation!=null) return;
+        presentation=shown->{presented=shown; if(shown) main.removeCallbacks(coverCheck);};
+        try { getWindowManager().registerTrustedPresentationListener(getWindow().getDecorView().getWindowToken(),new android.window.TrustedPresentationThresholds(0.5f,0.25f,20),getMainExecutor(),presentation); }
+        catch(RuntimeException unsupported){ presentation=null; presented=true; }
+    }
+    @Override public void onDetachedFromWindow(){
+        if(Build.VERSION.SDK_INT>=35&&presentation!=null) try { getWindowManager().unregisterTrustedPresentationListener(presentation); } catch(RuntimeException ignored){}
+        presentation=null; super.onDetachedFromWindow();
     }
     private void connectionChanged(){
         if(isFinishing() || isDestroyed()) return;
@@ -248,7 +293,7 @@ public class SwitcherActivity extends Activity {
         try {
             Intent intent=getPackageManager().getLaunchIntentForPackage(pkg);
             if(intent==null){ feedback="App is unavailable or has no launchable screen. Your Dock shortcut has been kept."; updateStatus(); return; }
-            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish();
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),DisplayResolver.on(DisplayResolver.dock(DisplayResolver.screens(this),prefs().getString(DisplayResolver.DOCK_SCREEN,DisplayResolver.SAME),prefs().getString(DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN)))); finish();
         } catch(RuntimeException denied){ feedback="Android could not open "+launchLabel(pkg)+". Your Dock shortcut has been kept."; updateStatus(); }
     }
     private void pin(String pkg){
@@ -672,7 +717,10 @@ public class SwitcherActivity extends Activity {
             accentColors(formInfo);iconLookControls(formInfo,false);
 
         } else if(settingsCategory==3){
-            if(DisplayResolver.dualScreen(this)){screenChoice("Top screen",DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN,new String[]{DisplayResolver.MAIN,DisplayResolver.SECONDARY},new String[]{"Main display","Secondary display"});screenChoice("Open TaskDeck on",DisplayResolver.LAUNCH_SCREEN,DisplayResolver.BOTTOM,new String[]{DisplayResolver.TOP,DisplayResolver.BOTTOM,DisplayResolver.LAST},new String[]{"Top screen","Bottom screen","Last used"});}
+            if(DisplayResolver.dualScreen(this)){screenChoice("Top screen",DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN,new String[]{DisplayResolver.MAIN,DisplayResolver.SECONDARY},new String[]{"Main display","Secondary display"});screenChoice("Open TaskDeck on",DisplayResolver.LAUNCH_SCREEN,DisplayResolver.BOTTOM,new String[]{DisplayResolver.TOP,DisplayResolver.BOTTOM,DisplayResolver.LAST},new String[]{"Top screen","Bottom screen","Last used"});
+                if(Build.VERSION.SDK_INT>=35)smallNote(formInfo,"If a dual-screen app covers TaskDeck, it will suspend the app to display properly.");
+                screenChoice("Open Dock apps on",DisplayResolver.DOCK_SCREEN,DisplayResolver.SAME,new String[]{DisplayResolver.SAME,DisplayResolver.TOP,DisplayResolver.BOTTOM},new String[]{"Same as TaskDeck","Top screen","Bottom screen"});
+                smallNote(formInfo,"Dock apps that are already running reopen on their own screen.");}
             toggle(formInfo,"Group apps",prefs().getBoolean("groupApps",true),()->{prefs().edit().putBoolean("groupApps",!prefs().getBoolean("groupApps",true)).apply();rebuildTasks();show(Page.SETTINGS);});toggle(formInfo,"Stay open after clearing",!prefs().getBoolean("exitAfterBulk",true),()->{prefs().edit().putBoolean("exitAfterBulk",!prefs().getBoolean("exitAfterBulk",true)).apply();show(Page.SETTINGS);});closeVibration(formInfo);
             smallNote(formInfo,"Group apps shows several windows of one app as a single card.");
         } else if(settingsCategory==4){
@@ -1291,5 +1339,5 @@ public class SwitcherActivity extends Activity {
         return true;
     }
     private void stopStick(){ stickDirection=0; main.removeCallbacks(repeat); }
-    @Override public void onWindowFocusChanged(boolean focused){ super.onWindowFocusChanged(focused); if(!focused) stopStick(); }
+    @Override public void onWindowFocusChanged(boolean focused){ super.onWindowFocusChanged(focused); if(!focused) stopStick(); else focusedAt=SystemClock.uptimeMillis(); }
 }

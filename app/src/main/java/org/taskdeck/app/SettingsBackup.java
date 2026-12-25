@@ -16,7 +16,8 @@ final class SettingsBackup {
         Map.entry("dockIconShape",List.of("round","square","squircle")),Map.entry("dockIconLook",List.of("original","mono","accent","glass")),
         Map.entry("taskIconLook",List.of("original","mono","accent","glass")),Map.entry("view",List.of("fit","grid","list","cards")),Map.entry("sort",List.of("recent","ram","alphabetical")),
         Map.entry(DisplayResolver.LAUNCH_SCREEN,List.of(DisplayResolver.TOP,DisplayResolver.BOTTOM,DisplayResolver.LAST)),
-        Map.entry(DisplayResolver.TOP_DISPLAY,List.of(DisplayResolver.MAIN,DisplayResolver.SECONDARY)));
+        Map.entry(DisplayResolver.TOP_DISPLAY,List.of(DisplayResolver.MAIN,DisplayResolver.SECONDARY)),
+        Map.entry(DisplayResolver.DOCK_SCREEN,List.of(DisplayResolver.SAME,DisplayResolver.TOP,DisplayResolver.BOTTOM)));
     private static List<String> accentKeys(){List<String> keys=new ArrayList<>(Arrays.asList(DeckTheme.ACCENT_KEYS));keys.add("theme");return keys;}
     static JSONObject export(SharedPreferences prefs) throws JSONException {
         JSONObject values=new JSONObject();for(var entry:prefs.getAll().entrySet())if(known(entry.getKey()))values.put(entry.getKey(),entry.getValue() instanceof Set?new JSONArray(new TreeSet<>((Set<String>)entry.getValue())):entry.getValue());
