@@ -125,7 +125,7 @@ public class SwitcherActivity extends Activity {
         if(app.backend!=null) refresh(); else app.connect(false);
     }
     @Override protected void onPause(){resumed=false;main.removeCallbacks(ramTick);main.removeCallbacks(coverCheck); app.changed=null; app.setShortcutRecording(false); stopStick(); super.onPause(); }
-    @Override protected void onNewIntent(Intent intent){ super.onNewIntent(intent); setIntent(intent); if(intent.getBooleanExtra("controllerEntry",false)) controllerMode=true; resetSelection=true; captureEntry=true; entryTask=null; show(prefs().getBoolean("setupComplete",false)?Page.APPS:Page.SETUP); if(app.backend!=null) refresh(); screenCheckPending=true; }
+    @Override protected void onNewIntent(Intent intent){ super.onNewIntent(intent); if(intent.getBooleanExtra("refocus",false)) return; setIntent(intent); if(intent.getBooleanExtra("controllerEntry",false)) controllerMode=true; resetSelection=true; captureEntry=true; entryTask=null; show(prefs().getBoolean("setupComplete",false)?Page.APPS:Page.SETUP); if(app.backend!=null) refresh(); screenCheckPending=true; }
     private boolean screenCheckPending;
     /** Launcher and notification entry points cannot pick a screen, so move to the preferred one once per launch. Checked on resume and kept across the recreation a display move causes, because onNewIntent still reports the old display. */
     private boolean moveToPreferredScreen(Intent intent){
@@ -1074,6 +1074,8 @@ public class SwitcherActivity extends Activity {
         }); options.add(toggle);
         Drawable lock=getDrawable(R.drawable.ic_lock); if(lock!=null){ lock.setTint(theme.text); lock.setBounds(0,0,dp(22),dp(22)); toggle.setCompoundDrawables(lock,null,null,null); }
         if(task.optInt("windowCount",1)>1) options.add(button(panel,"Choose window",()->{ protectionPopup.dismiss(); windowGroup=task; detailsPage=0; show(Page.WINDOWS); }));
+        int moveTo=ScreenSections.moveTarget(task,screenOrder);
+        if(moveTo>=0) options.add(button(panel,moveTo==screenOrder.get(0)?"Move to top screen":"Move to bottom screen",()->{ protectionPopup.dismiss(); confirmMove(()->moveTask(task,moveTo)); }));
         if(launcher&&!mandatory) options.add(button(panel,"Restart launcher",()->{ protectionPopup.dismiss(); restartLauncher(task); }));
         options.add(button(panel,QuickAccess.read(prefs()).contains(task.optString("package"))?"Remove from Dock":"Pin to Dock",()->{ protectionPopup.dismiss(); pin(task.optString("package")); }));
         while(controls.size()>previous) controls.remove(controls.size()-1);
@@ -1081,6 +1083,33 @@ public class SwitcherActivity extends Activity {
         scrollPopup(panel);
         protectionPopup=new PopupWindow(panel,Math.min(dp(400),getResources().getDisplayMetrics().widthPixels-dp(32)),-2,true); protectionPopup.setBackgroundDrawable(rounded(theme.surface)); protectionPopup.setOutsideTouchable(true); protectionPopup.setElevation(dp(16)); protectionPopup.setOnDismissListener(this::markSelection);
         protectionPopup.showAtLocation(root,Gravity.CENTER,0,0); if(controllerMode){ toggle.requestFocus(); toggle.setActivated(true); }
+    }
+    /** The screens differ in size and shape, so some apps restart when moved; say so once before the first move. */
+    private void confirmMove(Runnable move){
+        if(prefs().getBoolean("moveWarned",false)){ move.run(); return; }
+        choice("Some apps restart when moved, because the screens are different sizes. Save game progress first.",new String[]{"Move","Cancel"},0,picked->{ if(picked!=0) return; prefs().edit().putBoolean("moveWarned",true).apply(); move.run(); });
+    }
+    private void moveTask(JSONObject task,int display){
+        List<JSONObject> windows=new ArrayList<>(); JSONArray members=task.optJSONArray("members");
+        if(members==null) windows.add(task); else for(int i=0;i<members.length();i++){ JSONObject member=members.optJSONObject(i); if(member!=null) windows.add(member); }
+        moveWindows(windows,Collections.nCopies(windows.size(),display));
+    }
+    private void moveWindows(List<JSONObject> windows,List<Integer> targets){
+        ITaskBackend backend=app.backend; if(backend==null||busy) return; busy=true;
+        app.request("Move app",5000,()->{
+            JSONObject result=new JSONObject();
+            for(int i=0;i<windows.size();i++){ JSONObject window=windows.get(i); result=new JSONObject(backend.moveTask(window.optInt("id"),window.optString("package"),targets.get(i))); if(result.has("error")) break; }
+            return result;
+        },result->{
+            busy=false; if(isDestroyed()||isFinishing()) return;
+            if(result.has("error")){ feedback=result.optString("error"); updateStatus(); return; }
+            refocus(); refresh();
+        });
+    }
+    /** Android focuses a moved task's screen and brings it to the front; take focus back on TaskDeck's screen, keeping the page and selection. */
+    private void refocus(){
+        try { startActivity(new Intent(this,SwitcherActivity.class).putExtra("refocus",true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),DisplayResolver.on(DisplayResolver.current(this))); }
+        catch(RuntimeException failure){ android.util.Log.w("TaskDeckDisplay","Could not refocus TaskDeck",failure); }
     }
     private void restartLauncher(JSONObject task){
         ITaskBackend backend=app.backend; if(backend==null||busy) return; busy=true; catalogGeneration++; long before=available();

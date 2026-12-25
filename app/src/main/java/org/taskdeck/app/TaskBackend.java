@@ -162,7 +162,7 @@ public class TaskBackend extends ITaskBackend.Stub {
                     .put("displayId",displayOf(task)).put("running",task.isRunning));
             }
             String warning=home.isEmpty()?"HOME discovery unavailable":protectedApps.contains("!input-method-discovery-unavailable")?"Keyboard discovery unavailable":"";
-            return new JSONObject().put("uid",android.os.Process.myUid()).put("sdk",Build.VERSION.SDK_INT).put("backendVersion",11).put("tasks",rows)
+            return new JSONObject().put("uid",android.os.Process.myUid()).put("sdk",Build.VERSION.SDK_INT).put("backendVersion",12).put("tasks",rows)
                 .put("protectionWarning",warning).put("previousTask",previousTask(recent,home)).toString();
         } catch(Exception failure){ return error(failure); }
     }
@@ -195,6 +195,19 @@ public class TaskBackend extends ITaskBackend.Stub {
             }
             Object result=call(manager(),"startActivityFromRecents",new Class[]{int.class,Bundle.class},id,options);
             if(!(result instanceof Integer) || (((Integer)result)!=0 && ((Integer)result)!=2 && ((Integer)result)!=3)) throw new IllegalStateException("Android did not confirm task start: "+result);
+            return "{}";
+        } catch(Exception e) { return error(e); }
+    }
+    /** Moves a task to another connected display (Android brings it to the front there). HOME tasks stay where the system put them. */
+    @Override public synchronized String moveTask(int id,String expected,int displayId) {
+        try {
+            TaskInfo task=find(id,expected);
+            if(!displayExists(displayId)) throw new IllegalArgumentException("Display "+displayId+" is not connected.");
+            if(expected.equals(home())) throw new SecurityException("HOME launchers cannot be moved.");
+            if(displayOf(task)==displayId) return "{}";
+            Object manager=manager();
+            try { call(manager,"moveRootTaskToDisplay",new Class[]{int.class,int.class},id,displayId); }
+            catch(NoSuchMethodException olderAndroid){ call(manager,"moveStackToDisplay",new Class[]{int.class,int.class},id,displayId); }
             return "{}";
         } catch(Exception e) { return error(e); }
     }

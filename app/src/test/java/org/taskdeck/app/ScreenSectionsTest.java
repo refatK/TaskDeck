@@ -32,6 +32,13 @@ public class ScreenSectionsTest {
         // A running task's live display always wins over a remembered one.
         assertEquals(0,ScreenSections.section(task("Game",0).put("lastDisplayId",2),MAIN_TOP,0));
     }
+    @Test public void onlyAppsRunningOnOneScreenCanMoveToTheOther() throws Exception {
+        assertEquals(2,ScreenSections.moveTarget(task("Game",0),MAIN_TOP)); assertEquals(0,ScreenSections.moveTarget(task("Notes",2),MAIN_TOP));
+        assertEquals(0,ScreenSections.moveTarget(group("Notes",2,2),MAIN_TOP)); assertEquals(2,ScreenSections.moveTarget(task("Game",0),MAIN_BOTTOM));
+        assertEquals(-1,ScreenSections.moveTarget(group("Cocoon",0,2),MAIN_TOP)); assertEquals(-1,ScreenSections.moveTarget(task("Settings",-1),MAIN_TOP));
+        assertEquals(-1,ScreenSections.moveTarget(task("LocalSend",-1).put("lastDisplayId",2),MAIN_TOP)); assertEquals(-1,ScreenSections.moveTarget(task("Virtual",9),MAIN_TOP));
+        assertEquals(-1,ScreenSections.moveTarget(task("Launcher",0).put("launcher",true),MAIN_TOP)); assertEquals(-1,ScreenSections.moveTarget(task("Game",0),List.of(0)));
+    }
     @Test public void topSectionFollowsTheTopScreenSetting() throws Exception {
         List<JSONObject> sorted=List.of(task("Game",0),task("Obtainium",2),group("Cocoon",0,2));
         assertEquals(List.of("Obtainium","Game","Cocoon"),labels(ScreenSections.arrange(sorted,MAIN_BOTTOM,0)));

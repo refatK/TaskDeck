@@ -52,6 +52,7 @@ public class SwitcherActivityTest {
             } catch(JSONException e){ throw new RuntimeException(e); }
         }
         public synchronized String openTaskOn(int id,String name,int display){ return openTask(id,name); }
+        public synchronized String moveTask(int id,String name,int display){ return "{}"; }
         public synchronized String openTask(int id,String name){ feedbackBeforeOpen=!((TaskDeckApp)RuntimeEnvironment.getApplication()).lastMemoryMessage.isEmpty(); opened=id; return failOpen?"{\"error\":\"Old task activity no longer exists\"}":"{}"; }
         public synchronized String removeTask(int id,String name){ int attempts=closeAttempts.merge(id,1,Integer::sum);if(unknownRemove)throw new IllegalStateException("Connection outcome unknown");if(id==busyId)return "{\"error\":\"Android was busy\"}";if(id==transientFailId&&attempts==1)return "{\"error\":\"Android was busy\"}";if(id==lateSuccessId){removed.add(id);return "{\"verified\":false}";} if(id==9||protectedApps.contains(name)||id==failId) return "{\"error\":\"Permission denied for test app\"}"; if(id==unverifiedId) return "{\"verified\":false,\"warning\":\"Still reported by Android\"}"; removed.add(id); return "{\"verified\":true}"; }
         public void destroy(){}

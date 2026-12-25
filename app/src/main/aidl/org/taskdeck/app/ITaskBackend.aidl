@@ -10,5 +10,6 @@ interface ITaskBackend {
     String switchPreviousTask() = 7;
     String verifyLauncherRestart(String expectedPackage, in int[] previousPids) = 8;
     String openTaskOn(int taskId, String expectedPackage, int displayId) = 9;
+    String moveTask(int taskId, String expectedPackage, int displayId) = 10;
     void destroy() = 16777114;
 }

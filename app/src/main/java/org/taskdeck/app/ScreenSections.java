@@ -52,6 +52,12 @@ final class ScreenSections {
         if(!known.isEmpty()) return null;
         return "Other display";
     }
+    /** Screen a card can move to: the other of {top, bottom} when every window is running on one of them; -1 otherwise (stopped, both screens, unknown display, launchers). */
+    static int moveTarget(JSONObject task,List<Integer> order){
+        if(order.size()<2 || task.optBoolean("launcher") || task.optBoolean("home") || tag(task,order)!=null) return -1;
+        int here=section(task,order,order.get(0));
+        return here==order.get(0)?order.get(1):order.get(0);
+    }
     /** Stable: top section first, keeping the user's sort order inside each section. */
     static List<JSONObject> arrange(List<JSONObject> tasks,List<Integer> order,int main){
         List<JSONObject> result=new ArrayList<>();
