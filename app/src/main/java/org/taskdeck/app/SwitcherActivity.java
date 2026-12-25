@@ -18,6 +18,7 @@ import java.util.*;
 public class SwitcherActivity extends Activity {
     enum Page { APPS, SETUP, CONNECT, CHORD, CONFIRM, SHORTCUTS, RESULTS, WINDOWS, SETTINGS, MEMORY, COMPLETE, MAPPING, BIND, DOCKSTYLE, DOCKLOOK, DOCKBEHAVIOR, PICKER, PAGING, ACCENT, BACKUP }
     private static final int DECK_GAP=8;
+    private List<Integer> screenList=Collections.emptyList(),screenOrder=Collections.emptyList(); private int mainDisplay; private ScreenSections sections; private LinearLayout[] splitRows;
     private TaskDeckApp app;
     private Page page;
     private DeckTheme theme;
@@ -128,7 +129,7 @@ public class SwitcherActivity extends Activity {
     private boolean screenCheckPending;
     /** Launcher and notification entry points cannot pick a screen, so move to the preferred one once per launch. Checked on resume and kept across the recreation a display move causes, because onNewIntent still reports the old display. */
     private void moveToPreferredScreen(Intent intent){
-        if(intent==null||intent.getBooleanExtra("screenRedirect",false)||DisplayResolver.LAST.equals(prefs().getString(DisplayResolver.LAUNCH_SCREEN,DisplayResolver.SECONDARY))) return;
+        if(intent==null||intent.getBooleanExtra("screenRedirect",false)||DisplayResolver.LAST.equals(prefs().getString(DisplayResolver.LAUNCH_SCREEN,DisplayResolver.BOTTOM))) return;
         int target=DisplayResolver.target(this,prefs()),current=DisplayResolver.current(this);
         if(target==DisplayResolver.NONE||current==DisplayResolver.NONE||target==current) return;
         try { startActivity(new Intent(intent).setClass(this,SwitcherActivity.class).putExtra("screenRedirect",true).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK),DisplayResolver.options(this,prefs())); }
@@ -439,41 +440,47 @@ public class SwitcherActivity extends Activity {
         if(appContent==null) return;
         String mode=viewMode(); boolean horizontal="cards".equals(mode),list="list".equals(mode),fit="fit".equals(mode);
         sidebar.setVisibility(landscape()?View.VISIBLE:View.GONE); compactMemory.setVisibility(sidebar.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);
-        if("fit".equals(viewMode())&&!cards.isEmpty()&&appContent.isLaidOut()&&android.animation.ValueAnimator.areAnimatorsEnabled()){ android.transition.AutoTransition transition=new android.transition.AutoTransition();transition.setDuration(240);android.transition.TransitionManager.beginDelayedTransition(appContent,transition); } appContent.removeAllViews(); cards.clear(); rail=null; appScroll=null; appGrid=null;
+        if("fit".equals(viewMode())&&!cards.isEmpty()&&appContent.isLaidOut()&&android.animation.ValueAnimator.areAnimatorsEnabled()){ android.transition.AutoTransition transition=new android.transition.AutoTransition();transition.setDuration(240);android.transition.TransitionManager.beginDelayedTransition(appContent,transition); } appContent.removeAllViews(); cards.clear(); rail=null; appScroll=null; appGrid=null; splitRows=null;
         cardRow=new LinearLayout(this); cardRow.setGravity(Gravity.CENTER_VERTICAL);
         int available=appContent.getWidth()>0?Math.round(appContent.getWidth()/getResources().getDisplayMetrics().density):getResources().getConfiguration().screenWidthDp-40-(landscape()&&sidebar.getVisibility()==View.VISIBLE?sidebarWidth():0);
         int height=appContent.getHeight()>0?Math.round(appContent.getHeight()/getResources().getDisplayMetrics().density):Math.max(120,getResources().getConfiguration().screenHeightDp-130);
-        if(horizontal){ rail=new HorizontalScrollView(this); rail.setHorizontalScrollBarEnabled(false); appContent.addView(rail,new FrameLayout.LayoutParams(-1,-1)); rail.addView(cardRow,new HorizontalScrollView.LayoutParams(-2,-1)); gridColumns=1; }
+        boolean split=screenList.size()>1&&!tasks.isEmpty(); int headerSpace=split?(ScreenSections.sectionCount(tasks,screenOrder,mainDisplay)-1)*(1+DECK_GAP):0;
+        if(horizontal&&split){ sections=new ScreenSections(tasks,screenOrder,mainDisplay,1,true,ScreenSections.Arrangement.ROWS); gridColumns=1; splitRows=splitCardRows(); cardRow=splitRows[0]; }
+        else if(horizontal){ sections=new ScreenSections(tasks,screenOrder,mainDisplay,1,split); rail=new HorizontalScrollView(this); rail.setHorizontalScrollBarEnabled(false); appContent.addView(rail,new FrameLayout.LayoutParams(-1,-1)); rail.addView(cardRow,new HorizontalScrollView.LayoutParams(-2,-1)); gridColumns=1; }
         else {
-            gridColumns=list?1:fit?fitColumns(tasks.size(),available,height):Math.max(2,available/128);
+            gridColumns=list?1:fit?fitColumns(tasks.size(),available,height-headerSpace):Math.max(2,available/128); sections=new ScreenSections(tasks,screenOrder,mainDisplay,gridColumns,split,list?ScreenSections.Arrangement.COLUMNS:ScreenSections.Arrangement.STACKED); gridColumns=sections.columns;
             appGrid=new GridLayout(this); appGrid.setColumnCount(gridColumns); appGrid.setAlignmentMode(GridLayout.ALIGN_BOUNDS);
             int minimum=Math.max(52,(int)Math.ceil(prefs().getInt("minLabelSp",12)*getResources().getDisplayMetrics().scaledDensity/getResources().getDisplayMetrics().density*1.4)+32);
-            fitOverflow=fit&&(height-DECK_GAP*(Math.max(1,(tasks.size()+gridColumns-1)/gridColumns)-1))/Math.max(1,(tasks.size()+gridColumns-1)/gridColumns)<minimum;
+            fitOverflow=fit&&(height-headerSpace-DECK_GAP*(Math.max(1,sections.cardRows)-1))/Math.max(1,sections.cardRows)<minimum;
             if(fit&&!fitOverflow) appContent.addView(appGrid,new FrameLayout.LayoutParams(-1,-1));
             else { appScroll=new ScrollView(this); appContent.addView(appScroll,new FrameLayout.LayoutParams(-1,-1)); appScroll.addView(appGrid,new ScrollView.LayoutParams(-1,-2)); }
         }
         if(tasks.isEmpty()){ if(!horizontal){ appContent.removeAllViews(); appContent.addView(cardRow,new FrameLayout.LayoutParams(-1,-1)); } text(cardRow,app.backend==null?"Settings → Connection to load apps":"Nothing to close",20,true); if(!dockZone){ toolZone=true; toolIndex=0; } markSelection(); return; }
 
-        int width=horizontal?dp(Math.max(116,Math.min(190,available/3-14))):dp(Math.max(1,(available-DECK_GAP*(gridColumns-1))/gridColumns));
+        boolean screenColumns=sections.arrangement==ScreenSections.Arrangement.COLUMNS; int columnGap=screenColumns?DECK_GAP*2+1:DECK_GAP;
+        int width=horizontal?dp(Math.max(116,Math.min(190,available/3-14))):dp(Math.max(1,(available-columnGap*(gridColumns-1))/gridColumns));
         int minLabel=prefs().getInt("minLabelSp",12),minimum=Math.max(52,(int)Math.ceil(minLabel*getResources().getDisplayMetrics().scaledDensity/getResources().getDisplayMetrics().density*1.4)+32);
-        int cellHeight=horizontal?-1:dp(list?Math.max(88,minimum+18):fit?Math.max(minimum,(height-DECK_GAP*(Math.max(1,(tasks.size()+gridColumns-1)/gridColumns)-1))/Math.max(1,(tasks.size()+gridColumns-1)/gridColumns)):Math.max(104,Math.min(144,height/2-6)));
+        int cellHeight=horizontal?-1:dp(list?Math.max(88,minimum+18):fit?Math.max(minimum,(height-headerSpace-DECK_GAP*(Math.max(1,sections.cardRows)-1))/Math.max(1,sections.cardRows)):Math.max(104,Math.min(144,height/2-6)));
         boolean compact=getResources().getConfiguration().screenHeightDp<440;
         boolean tiny=fit&&cellHeight<dp(minimum+48),micro=fit&&cellHeight<dp(minimum+18);
         for(JSONObject task:tasks){
+            if(sections.split) for(ScreenSections.Section section:sections.sections) if(section.dividerRow>=0&&section.start==cards.size()) sectionDivider(section,horizontal);
             LinearLayout card=new LinearLayout(this); card.setTransitionName("task:"+task.optInt("id")+":"+task.optString("package")); card.setOrientation(LinearLayout.VERTICAL); card.setGravity(list?Gravity.CENTER_VERTICAL:Gravity.CENTER); card.setPadding(dp(horizontal?12:8),dp(8),dp(horizontal?12:8),dp(8)); card.setFocusableInTouchMode(controllerMode); card.setDefaultFocusHighlightEnabled(false);
-            if(horizontal){ LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(width,-1); p.setMargins(0,0,cards.size()<tasks.size()-1?dp(DECK_GAP):0,0); cardRow.addView(card,p); }
-            else { GridLayout.LayoutParams p=new GridLayout.LayoutParams(); p.width=width; p.height=cellHeight; p.setMargins(0,0,cards.size()%gridColumns<gridColumns-1?dp(DECK_GAP):0,cards.size()/gridColumns<(tasks.size()-1)/gridColumns?dp(DECK_GAP):0); appGrid.addView(card,p); }
+            if(horizontal){ int at=cards.size(); LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(width,-1); p.setMargins(0,0,(splitRows!=null?sections.right(at)>=0:at<tasks.size()-1)?dp(DECK_GAP):0,0); (splitRows!=null?splitRows[sections.slot(at)]:cardRow).addView(card,p); }
+            else { int at=cards.size(); GridLayout.LayoutParams p=new GridLayout.LayoutParams(GridLayout.spec(sections.gridRow[at]),GridLayout.spec(sections.col[at])); p.width=width; p.height=cellHeight; p.setMargins(0,0,sections.col[at]<gridColumns-1?dp(columnGap):0,sections.cardRow[at]<sections.cardRows-1?dp(DECK_GAP):0); appGrid.addView(card,p); }
             LinearLayout stack=new LinearLayout(this); stack.setOrientation(LinearLayout.VERTICAL); stack.setGravity(Gravity.CENTER); card.addView(stack,new LinearLayout.LayoutParams(-1,-2));
             LinearLayout statuses=new LinearLayout(this);statuses.setGravity(Gravity.CENTER);statuses.setTag("taskStatusRow");LinearLayout.LayoutParams statusSize=new LinearLayout.LayoutParams(-1,dp(tiny?0:18));statusSize.bottomMargin=dp(tiny?0:6);stack.addView(statuses,statusSize);statuses.setVisibility(tiny?View.GONE:View.VISIBLE);
             if(isCurrent(task.optString("package"))){ TextView current=text(statuses,"Current",9,false); current.setTag("currentBadge"); current.setTextColor(successColor()); GradientDrawable chip=rounded(theme.surface); chip.setStroke(dp(1),successColor()); current.setBackground(chip); current.setGravity(Gravity.CENTER); current.setPadding(dp(6),dp(1),dp(6),dp(1)); LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,dp(18)); cp.gravity=Gravity.CENTER_HORIZONTAL; cp.bottomMargin=0; current.setLayoutParams(cp); current.setContentDescription("Current app: "+task.optString("label")+(locked(task)?", Protected":"")); }
             if(locked(task)){TextView lockBadge=text(statuses,tiny?"":"Protected",9,false);lockBadge.setTag("protectedBadge");Drawable lock=getDrawable(R.drawable.ic_lock).mutate();lock.setTint(theme.accent);lock.setBounds(0,0,dp(12),dp(12));lockBadge.setCompoundDrawables(lock,null,null,null);lockBadge.setCompoundDrawablePadding(dp(4));lockBadge.setGravity(Gravity.CENTER);lockBadge.setTextColor(theme.accent);GradientDrawable border=rounded(theme.surface);border.setStroke(dp(1),theme.accent);lockBadge.setBackground(border);lockBadge.setPadding(dp(6),dp(1),dp(6),dp(1));LinearLayout.LayoutParams badgeSize=new LinearLayout.LayoutParams(-2,dp(18));badgeSize.gravity=Gravity.CENTER_HORIZONTAL;badgeSize.leftMargin=dp(isCurrent(task.optString("package"))?6:0);lockBadge.setLayoutParams(badgeSize);}
+            String screenTag=sections.split?ScreenSections.tag(task,screenOrder):null;
+            if(screenTag!=null){TextView chip=text(statuses,screenTag,9,false);chip.setTag("screenTag");chip.setTextColor(theme.muted);GradientDrawable outline=rounded(theme.surface);outline.setStroke(dp(1),theme.muted);chip.setBackground(outline);chip.setGravity(Gravity.CENTER);chip.setPadding(dp(6),dp(1),dp(6),dp(1));LinearLayout.LayoutParams chipSize=new LinearLayout.LayoutParams(-2,dp(18));chipSize.gravity=Gravity.CENTER_HORIZONTAL;chipSize.leftMargin=statuses.getChildCount()>1?dp(6):0;chip.setLayoutParams(chipSize);}
             LinearLayout body=new LinearLayout(this); body.setOrientation(list?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL); body.setGravity(Gravity.CENTER); stack.addView(body,new LinearLayout.LayoutParams(-1,-2));
-            ImageView icon=new ImageView(this); icon.setImageDrawable(new IconArtwork(appIcon(task.optString("package")),prefs().getString("taskIconLook","original"),false,theme.accent)); icon.setContentDescription(task.optString("label")); int room=horizontal?height:Math.round(cellHeight/getResources().getDisplayMetrics().density);int iconSize=list?36:Math.round(Math.max(24,Math.min(144,Math.min(Math.round(width/getResources().getDisplayMetrics().density)*.56f,Math.min(room*.48f,room-88))))); if(tiny) icon.setVisibility(View.GONE); body.addView(icon,new LinearLayout.LayoutParams(dp(iconSize),dp(iconSize)));
+            ImageView icon=new ImageView(this); icon.setImageDrawable(new IconArtwork(appIcon(task.optString("package")),prefs().getString("taskIconLook","original"),false,theme.accent)); icon.setContentDescription(task.optString("label")); int room=horizontal?(splitRows!=null?(height-DECK_GAP*2-1)/2:height):Math.round(cellHeight/getResources().getDisplayMetrics().density);int iconSize=list?36:Math.round(Math.max(24,Math.min(144,Math.min(Math.round(width/getResources().getDisplayMetrics().density)*.56f,Math.min(room*.48f,room-88))))); if(tiny) icon.setVisibility(View.GONE); body.addView(icon,new LinearLayout.LayoutParams(dp(iconSize),dp(iconSize)));
             LinearLayout labels=body; if(list){ labels=new LinearLayout(this); labels.setOrientation(LinearLayout.VERTICAL); LinearLayout.LayoutParams labelSize=new LinearLayout.LayoutParams(0,-2,1); labelSize.leftMargin=dp(10); body.addView(labels,labelSize); }
             TextView name=text(labels,task.optString("label")+(task.optInt("windowCount",1)>1?" · "+task.optInt("windowCount")+" windows":""),Math.max(minLabel,micro?9:tiny?11:13),false); name.setGravity(list?Gravity.START:Gravity.CENTER); name.setMaxLines(1); name.setEllipsize(android.text.TextUtils.TruncateAt.END); name.setTypeface(null,Typeface.BOLD);
             long kb=task.optLong("pssKb",-1); String state=task.optString("memoryState","unavailable");
             String ram=kb>=0?MemoryUnits.pss(kb)+" MB RAM"+(state.equals("shared")?" · shared":""):state.equals("loading")?"RAM loading…":state.equals("not-reported")?"No process in snapshot":"RAM unavailable";
-            TextView usage=text(labels,ram,horizontal?12:10,true); usage.setMaxLines(1); usage.setEllipsize(android.text.TextUtils.TruncateAt.END); if(micro) usage.setVisibility(View.GONE); usage.setGravity(list?Gravity.START:Gravity.CENTER);
+            TextView usage=text(labels,(tiny&&screenTag!=null?screenTag+" · ":"")+ram,horizontal?12:10,true); usage.setMaxLines(1); usage.setEllipsize(android.text.TextUtils.TruncateAt.END); if(micro) usage.setVisibility(View.GONE); usage.setGravity(list?Gravity.START:Gravity.CENTER);
             boolean locked=locked(task);
             TextView badge=text(labels,task.optBoolean("launcher")?(locked?"Launcher · protected":launcherIdle(task)?"Launcher · not running":"Launcher · unlocked"):locked?"Protected":failedPackage(task.optString("package"))?"Retry close":"Close",12,true); badge.setTextColor(locked?theme.muted:theme.accent); badge.setGravity(Gravity.CENTER);
             badge.setVisibility(View.GONE);badge.setTag("taskCloseHint");if(!locked){String closeBadge=ControllerBindings.badge(prefs(),"close");Drawable glyph=new ControllerBadge(closeBadge,theme.text);glyph.setBounds(0,0,dp(closeBadge.length()>1&&!ControllerBadge.symbol(closeBadge)?26:18),dp(18));badge.setCompoundDrawables(glyph,null,null,null);badge.setCompoundDrawablePadding(dp(4));badge.setContentDescription(closeBadge+": "+(failedPackage(task.optString("package"))?"Retry close":"Close app"));}
@@ -481,12 +488,36 @@ public class SwitcherActivity extends Activity {
 
             if(!tiny&&!list){name.setPadding(0,dp(8),0,dp(2));usage.setPadding(0,dp(3),0,0);stack.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{float roomAbove=Math.max(0,(card.getHeight()-stack.getHeight())/2f-card.getPaddingTop());stack.setTranslationY(-Math.min(dp(12),roomAbove));});}
 
-            card.setContentDescription(task.optString("label")+(isCurrent(task.optString("package"))?", Current app":"")+(failedPackage(task.optString("package"))?", Close not confirmed; retry with "+ControllerBindings.badge(prefs(),"close"):""));
+            card.setContentDescription(task.optString("label")+(isCurrent(task.optString("package"))?", Current app":"")+(screenTag!=null?", "+screenTag:"")+(failedPackage(task.optString("package"))?", Close not confirmed; retry with "+ControllerBindings.badge(prefs(),"close"):""));
             card.setOnClickListener(v->{ dockZone=false; selection.select(task.optInt("id")); toolZone=false; markSelection(); openSelected(); });
             card.setOnLongClickListener(v->{ dockZone=false; selection.select(task.optInt("id")); toolZone=false; markSelection(); protectSelected(); return true; });
             cards.add(card);
         }
+        if(screenColumns){ View line=new View(this); line.setBackgroundColor(theme.muted); line.setAlpha(.45f); line.setTag("sectionDivider"); line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); appContent.addView(line,new FrameLayout.LayoutParams(dp(1),-1,Gravity.CENTER_HORIZONTAL)); }
+        if(appGrid!=null&&screenColumns) for(int slot=0;slot<2;slot++){ boolean present=false; for(ScreenSections.Section section:sections.sections) present|=section.slot==slot; if(!present){ android.widget.Space empty=new android.widget.Space(this); GridLayout.LayoutParams p=new GridLayout.LayoutParams(GridLayout.spec(0),GridLayout.spec(slot)); p.width=width; p.height=cellHeight; appGrid.addView(empty,p); } }
         markSelection();
+    }
+    /** Cards view on a split device: top-screen row above bottom-screen row, each scrolling on its own, with a thin line between. */
+    private LinearLayout[] splitCardRows(){
+        LinearLayout stack=new LinearLayout(this); stack.setOrientation(LinearLayout.VERTICAL); appContent.addView(stack,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout[] result=new LinearLayout[2];
+        for(int slot=0;slot<2;slot++){
+            if(slot==1){ View line=new View(this); line.setBackgroundColor(theme.muted); line.setAlpha(.45f); line.setTag("sectionDivider"); line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1)); lp.setMargins(0,dp(DECK_GAP),0,dp(DECK_GAP)); stack.addView(line,lp); }
+            HorizontalScrollView scroller=new HorizontalScrollView(this); scroller.setHorizontalScrollBarEnabled(false); LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL); scroller.addView(row,new HorizontalScrollView.LayoutParams(-2,-1)); stack.addView(scroller,new LinearLayout.LayoutParams(-1,0,1));
+            if(slot==0) rail=scroller; result[slot]=row;
+        }
+        return result;
+    }
+    /** Thin line between the top-screen and bottom-screen sections: a full-width grid row, or a vertical line in the horizontal Cards view. */
+    /** One row of screen options in Settings → Behavior. Changing the top screen reorders the task sections. */
+    private void screenChoice(String title,String key,String fallback,String[] keys,String[] labels){
+        smallNote(formInfo,title); LinearLayout choices=row(formInfo);
+        for(int i=0;i<keys.length;i++){ String value=keys[i]; Button option=button(choices,labels[i],()->{ prefs().edit().putString(key,value).apply(); if(DisplayResolver.TOP_DISPLAY.equals(key)) rebuildTasks(); show(Page.SETTINGS); }); option.setSelected(value.equals(prefs().getString(key,fallback))); option.setCompoundDrawables(null,null,null,null); option.setTextSize(12); }
+    }
+    private void sectionDivider(ScreenSections.Section section,boolean horizontal){
+        View line=new View(this); line.setBackgroundColor(theme.muted); line.setAlpha(.45f); line.setTag("sectionDivider"); line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if(horizontal){ LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(1),-1); p.setMargins(0,dp(12),dp(DECK_GAP),dp(12)); cardRow.addView(line,p); return; }
+        GridLayout.LayoutParams p=new GridLayout.LayoutParams(GridLayout.spec(section.dividerRow),GridLayout.spec(0,gridColumns)); p.height=dp(1); p.width=0; p.setGravity(Gravity.FILL_HORIZONTAL); p.bottomMargin=dp(DECK_GAP); appGrid.addView(line,p);
     }
     private void markSelection(){
         if(page!=Page.APPS) return;
@@ -499,7 +530,7 @@ public class SwitcherActivity extends Activity {
         if(dockZone&&dock!=null){ if(controllerMode) dock.focusItem(dockIndex); return; } else if(dock!=null) dock.blur();
         if(!toolZone && !cards.isEmpty()){
             View card=cards.get(selection.index()); if(controllerMode) card.requestFocus();
-            main.post(()->{ if(page==Page.APPS && rail!=null && card.getParent()==cardRow) rail.smoothScrollTo(Math.max(0,card.getLeft()-(rail.getWidth()-card.getWidth())/2),0); });
+            main.post(()->{ if(page==Page.APPS && card.getParent()!=null && card.getParent().getParent() instanceof HorizontalScrollView){ HorizontalScrollView scroller=(HorizontalScrollView)card.getParent().getParent(); scroller.smoothScrollTo(Math.max(0,card.getLeft()-(scroller.getWidth()-card.getWidth())/2),0); } });
             if(appScroll!=null) main.post(()->{ if(page==Page.APPS&&card.isAttachedToWindow()) card.requestRectangleOnScreen(new android.graphics.Rect(0,0,card.getWidth(),card.getHeight()),false); });
         }
     }
@@ -641,7 +672,7 @@ public class SwitcherActivity extends Activity {
             accentColors(formInfo);iconLookControls(formInfo,false);
 
         } else if(settingsCategory==3){
-            if(DisplayResolver.dualScreen(this)){smallNote(formInfo,"Open TaskDeck on");LinearLayout screens=row(formInfo);String[] keys={DisplayResolver.MAIN,DisplayResolver.SECONDARY,DisplayResolver.LAST},labels={"Main display","Secondary display","Last used"};for(int i=0;i<keys.length;i++){String key=keys[i];Button option=button(screens,labels[i],()->{prefs().edit().putString(DisplayResolver.LAUNCH_SCREEN,key).apply();show(Page.SETTINGS);});option.setSelected(key.equals(prefs().getString(DisplayResolver.LAUNCH_SCREEN,DisplayResolver.SECONDARY)));option.setCompoundDrawables(null,null,null,null);option.setTextSize(12);}}
+            if(DisplayResolver.dualScreen(this)){screenChoice("Top screen",DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN,new String[]{DisplayResolver.MAIN,DisplayResolver.SECONDARY},new String[]{"Main display","Secondary display"});screenChoice("Open TaskDeck on",DisplayResolver.LAUNCH_SCREEN,DisplayResolver.BOTTOM,new String[]{DisplayResolver.TOP,DisplayResolver.BOTTOM,DisplayResolver.LAST},new String[]{"Top screen","Bottom screen","Last used"});}
             toggle(formInfo,"Group apps",prefs().getBoolean("groupApps",true),()->{prefs().edit().putBoolean("groupApps",!prefs().getBoolean("groupApps",true)).apply();rebuildTasks();show(Page.SETTINGS);});toggle(formInfo,"Stay open after clearing",!prefs().getBoolean("exitAfterBulk",true),()->{prefs().edit().putBoolean("exitAfterBulk",!prefs().getBoolean("exitAfterBulk",true)).apply();show(Page.SETTINGS);});closeVibration(formInfo);
             smallNote(formInfo,"Group apps shows several windows of one app as a single card.");
         } else if(settingsCategory==4){
@@ -802,6 +833,8 @@ public class SwitcherActivity extends Activity {
     private void rebuildTasks(){
         List<JSONObject> visible=TaskOrder.arrange(rawTasks,"recent",this::locked);
         tasks.clear(); tasks.addAll(TaskOrder.arrange(TaskGroups.group(visible,prefs().getBoolean("groupApps",true)),prefs().getString("sort","recent"),this::locked));
+        screenList=DisplayResolver.screens(this); screenOrder=DisplayResolver.order(screenList,prefs().getString(DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN)); mainDisplay=screenList.isEmpty()?0:screenList.get(0);
+        if(screenList.size()>1){ List<JSONObject> bySection=ScreenSections.arrange(tasks,screenOrder,mainDisplay); tasks.clear(); tasks.addAll(bySection); }
         List<Integer> ids=new ArrayList<>(); for(JSONObject task:tasks) ids.add(task.optInt("id")); selection.update(ids);
         if(resetSelection){ selection.first(); toolZone=tasks.isEmpty(); toolIndex=0; resetSelection=false; }
         if(page==Page.APPS){ renderCards(); renderDock(); } updateStatus(); updateOperationInfo();
@@ -814,7 +847,7 @@ public class SwitcherActivity extends Activity {
             if(result.has("error")){ readError=true; pendingRefresh=false;pendingBulk=0; feedback=result.optString("error"); updateStatus(); return; }
             if(app.backend!=backend) return;
             if(readError){ feedback=""; readError=false; } app.backendHealthy();
-            app.status="Connected · backend "+result.optInt("backendVersion",9)+" · UID "+result.optInt("uid")+" · Android API "+result.optInt("sdk");
+            app.status="Connected · backend "+result.optInt("backendVersion",10)+" · UID "+result.optInt("uid")+" · Android API "+result.optInt("sdk");
             if(!result.optString("protectionWarning").isEmpty()) feedback=result.optString("protectionWarning")+" · protection cannot be checked";
             rawTasks.clear(); backgroundApps.clear(); JSONArray rows=result.optJSONArray("tasks");
             if(rows!=null) for(int i=0;i<rows.length();i++){ JSONObject task=rows.optJSONObject(i); if(task!=null){ try { task.put("recentRank",i); } catch(JSONException ignored){} rawTasks.add(task); } }
@@ -1231,15 +1264,15 @@ public class SwitcherActivity extends Activity {
             if((direction==1||direction==2)&&dock!=null){ dockZone=true; toolZone=false; dockIndex="thumb".equals(prefs().getString("dockStyle","thumb"))?Math.min(Math.max(0,dock.items.size()-1),QuickAccess.leftCount(prefs(),dock.items.size())):Math.max(0,dock.items.size()-1); dock.expand(true); markSelection(); return; }
             if(direction==-1){ toolZone=cards.isEmpty(); if(toolZone) toolIndex=0; markSelection(); return; }
         }
-        if(!toolZone&&direction==1&&(!"cards".equals(viewMode())&&selection.index()%Math.max(1,gridColumns)==Math.max(1,gridColumns)-1)&&landscape()){ toolZone=true; toolIndex=tools.indexOf(ramButton); markSelection(); return; }
+        if(!toolZone&&direction==1&&((!"cards".equals(viewMode())||sections!=null&&sections.split)&&sections!=null&&selection.index()<cards.size()&&sections.rightEdge(selection.index()))&&landscape()){ toolZone=true; toolIndex=tools.indexOf(ramButton); markSelection(); return; }
         if(!toolZone&&direction==1&&selection.index()==cards.size()-1&&landscape()){ toolZone=true; toolIndex=tools.indexOf(ramButton); markSelection(); return; }
-        if(direction==2&&dock!=null&&((!toolZone&&("cards".equals(viewMode())||selection.index()+Math.max(1,gridColumns)>=cards.size()))||(toolZone&&cards.isEmpty()))){ dockZone=true; toolZone=false; dockIndex=0; dock.expand(true); markSelection(); return; }
+        if(direction==2&&dock!=null&&((!toolZone&&("cards".equals(viewMode())&&(sections==null||!sections.split)||sections==null||selection.index()>=cards.size()||sections.belowMissing(selection.index())))||(toolZone&&cards.isEmpty()))){ dockZone=true; toolZone=false; dockIndex=0; dock.expand(true); markSelection(); return; }
         if(cards.isEmpty()) toolZone=true; toolIndex=Math.max(0,Math.min(toolIndex,tools.size()-1));
-        boolean dense=!"cards".equals(viewMode());
-        if(dense&&!toolZone&&!cards.isEmpty()){
-            int index=selection.index();
-            if(direction==-2&&index<gridColumns){ toolZone=true; toolIndex=0; }
-            else { if(direction==-2) selection.move(-gridColumns); else if(direction==2) selection.move(Math.min(gridColumns,cards.size()-1-index)); else if(direction<0&&index%gridColumns>0) selection.move(-1); else if(direction>0&&index%gridColumns<gridColumns-1&&index+1<cards.size()) selection.move(1); markSelection(); return; }
+        boolean dense=!"cards".equals(viewMode())||sections!=null&&sections.split;
+        if(dense&&!toolZone&&!cards.isEmpty()&&sections!=null&&selection.index()<cards.size()){
+            int index=selection.index(),target=direction==-2?sections.up(index):direction==2?sections.down(index):direction<0?sections.left(index):sections.right(index);
+            if(direction==-2&&target<0){ toolZone=true; toolIndex=0; }
+            else { if(direction==2&&target<0) target=sections.downFallback(index,cards.size()); if(target>=0) selection.move(target-index); markSelection(); return; }
         }
         if(direction==-2){ toolZone=true; toolIndex=0; if(!tools.isEmpty()) tools.get(toolIndex).requestFocus(); }
         else if(direction==2){ if(toolZone&&tools.get(toolIndex)==findSettingsTool()&&landscape()){ toolIndex=tools.indexOf(ramButton); toolZone=true; } else toolZone=cards.isEmpty(); }

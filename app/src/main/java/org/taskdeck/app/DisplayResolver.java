@@ -11,10 +11,13 @@ import android.view.Display;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Picks the screen TaskDeck opens on. Single-screen devices keep Android's default placement. */
+/** Picks the screen TaskDeck opens on and which screen is on top. Single-screen devices keep Android's default placement. */
 final class DisplayResolver {
-    static final String LAUNCH_SCREEN="launchScreen", LAST_DISPLAY="lastDisplay";
-    static final String MAIN="main", SECONDARY="secondary", LAST="last";
+    static final String LAUNCH_SCREEN="launchScreen", LAST_DISPLAY="lastDisplay", TOP_DISPLAY="topDisplay";
+    /** launchScreen values: physical position, so the UI reads the same whichever display is the main one. */
+    static final String TOP="top", BOTTOM="bottom", LAST="last";
+    /** topDisplay values: the main display is on top by default; add-on screens can put it at the bottom. */
+    static final String MAIN="main", SECONDARY="secondary";
     static final int NONE=Display.INVALID_DISPLAY;
 
     private DisplayResolver(){}
@@ -39,17 +42,24 @@ final class DisplayResolver {
 
     static boolean dualScreen(Context context){ return screens(context).size()>1; }
 
-    /** Pure choice, so it can be tested without displays: NONE leaves placement to Android. */
-    static int choose(List<Integer> screens,String mode,int last){
+    /** {top, bottom} display IDs from the main and first secondary display; fewer than two screens gives the list unchanged. */
+    static List<Integer> order(List<Integer> screens,String topDisplay){
+        if(screens.size()<2) return new ArrayList<>(screens);
+        int main=screens.get(0),secondary=screens.get(1);
+        return SECONDARY.equals(topDisplay)?List.of(secondary,main):List.of(main,secondary);
+    }
+
+    /** Pure choice, so it can be tested without displays: NONE leaves placement to Android. Bottom is the default. */
+    static int choose(List<Integer> screens,String mode,int last,String topDisplay){
         if(screens.size()<2 || !screens.contains(Display.DEFAULT_DISPLAY)) return NONE;
-        int secondary=screens.get(1);
-        if(MAIN.equals(mode)) return Display.DEFAULT_DISPLAY;
-        if(LAST.equals(mode)) return screens.contains(last)?last:secondary;
-        return secondary;
+        List<Integer> order=order(screens,topDisplay);
+        if(TOP.equals(mode)) return order.get(0);
+        if(LAST.equals(mode)) return screens.contains(last)?last:order.get(1);
+        return order.get(1);
     }
 
     static int target(Context context,SharedPreferences prefs){
-        return choose(screens(context),prefs.getString(LAUNCH_SCREEN,SECONDARY),prefs.getInt(LAST_DISPLAY,NONE));
+        return choose(screens(context),prefs.getString(LAUNCH_SCREEN,BOTTOM),prefs.getInt(LAST_DISPLAY,NONE),prefs.getString(TOP_DISPLAY,MAIN));
     }
 
     /** Launch options for the preferred screen, or null when Android should decide. */

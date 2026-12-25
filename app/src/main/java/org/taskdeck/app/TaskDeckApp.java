@@ -29,7 +29,7 @@ public class TaskDeckApp extends Application {
     private boolean binding,pendingPermissionRequest;
     private int connectionGeneration;
     private final Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(new ComponentName("org.taskdeck.app",TaskBackend.class.getName()))
-        .daemon(false).processNameSuffix("tasks").debuggable(false).version(9);
+        .daemon(false).processNameSuffix("tasks").debuggable(false).version(10);
     private int pendingRamCount;
     private long ramBefore;
     public volatile String lastMemoryMessage="";
@@ -161,7 +161,8 @@ public class TaskDeckApp extends Application {
         values.putBoolean(HotkeyStateProvider.DECK_ENABLED,prefs.getBoolean(HotkeyStateProvider.DECK_ENABLED,false));
         values.putString(HotkeyStateProvider.SWAP_CHORD,prefs.getString(HotkeyStateProvider.SWAP_CHORD,""));
         values.putBoolean(HotkeyStateProvider.SWAP_ENABLED,prefs.getBoolean(HotkeyStateProvider.SWAP_ENABLED,false));
-        values.putString(DisplayResolver.LAUNCH_SCREEN,prefs.getString(DisplayResolver.LAUNCH_SCREEN,DisplayResolver.SECONDARY));
+        values.putString(DisplayResolver.LAUNCH_SCREEN,prefs.getString(DisplayResolver.LAUNCH_SCREEN,DisplayResolver.BOTTOM));
+        values.putString(DisplayResolver.TOP_DISPLAY,prefs.getString(DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN));
         values.putInt(DisplayResolver.LAST_DISPLAY,prefs.getInt(DisplayResolver.LAST_DISPLAY,DisplayResolver.NONE));
         publishHotkeyState("configuration",values);
     }

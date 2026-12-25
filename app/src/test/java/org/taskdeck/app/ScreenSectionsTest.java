@@ -1,0 +1,98 @@
+package org.taskdeck.app;
+import org.json.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import java.util.*;
+import static org.junit.Assert.*;
+@RunWith(RobolectricTestRunner.class) @Config(sdk=33)
+public class ScreenSectionsTest {
+    private static final List<Integer> MAIN_TOP=List.of(0,2),MAIN_BOTTOM=List.of(2,0);
+    private JSONObject task(String name,int display) throws Exception { return new JSONObject().put("label",name).put("package","pkg."+name).put("displayId",display).put("running",display>=0); }
+    private JSONObject group(String name,int... displays) throws Exception { JSONArray members=new JSONArray(); for(int d:displays) members.put(task(name,d)); return task(name,displays[0]).put("members",members); }
+    private List<String> labels(List<JSONObject> tasks){ List<String> out=new ArrayList<>(); for(JSONObject t:tasks) out.add(t.optString("label")); return out; }
+
+    @Test public void bothScreensAndUnknownDisplaysJoinTheMainDisplaySectionWithATag() throws Exception {
+        List<JSONObject> sorted=List.of(task("Obtainium",2),task("Settings",-1),task("Game",0),group("Cocoon",0,2),task("Firefox",0),group("Notes",2,2),task("Virtual",9));
+        List<JSONObject> arranged=ScreenSections.arrange(sorted,MAIN_TOP,0);
+        assertEquals(List.of("Settings","Game","Cocoon","Firefox","Virtual","Obtainium","Notes"),labels(arranged));
+        var layout=new ScreenSections(arranged,MAIN_TOP,0,3,true);
+        assertEquals(2,layout.sections.size()); assertEquals(5,layout.sections.get(0).count); assertEquals(2,layout.sections.get(1).count);
+        assertEquals("Both screens",ScreenSections.tag(group("Cocoon",0,2),MAIN_TOP));
+        assertEquals("Not running",ScreenSections.tag(task("Settings",-1),MAIN_TOP));
+        assertEquals("Other display",ScreenSections.tag(task("Virtual",9),MAIN_TOP));
+        assertNull(ScreenSections.tag(task("Game",0),MAIN_TOP)); assertNull(ScreenSections.tag(group("Notes",2,2),MAIN_TOP));
+    }
+    @Test public void topSectionFollowsTheTopScreenSetting() throws Exception {
+        List<JSONObject> sorted=List.of(task("Game",0),task("Obtainium",2),group("Cocoon",0,2));
+        assertEquals(List.of("Obtainium","Game","Cocoon"),labels(ScreenSections.arrange(sorted,MAIN_BOTTOM,0)));
+        assertEquals(1,ScreenSections.sectionCount(List.of(task("A",0),group("B",0,2),task("C",-1)),MAIN_TOP,0));
+        assertEquals(0,ScreenSections.sectionCount(List.of(),MAIN_TOP,0));
+    }
+    @Test public void dividerTakesItsOwnRowOnlyBetweenSections() throws Exception {
+        List<JSONObject> tasks=ScreenSections.arrange(List.of(task("A",0),task("B",0),task("C",0),task("D",0),task("E",2)),MAIN_TOP,0);
+        var layout=new ScreenSections(tasks,MAIN_TOP,0,3,true);
+        assertEquals(-1,layout.sections.get(0).dividerRow); assertEquals(2,layout.sections.get(1).dividerRow);
+        assertArrayEquals(new int[]{0,0,0,1,3},layout.gridRow);
+        assertArrayEquals(new int[]{0,1,2,0,0},layout.col);
+        assertEquals(3,layout.cardRows); assertEquals(4,layout.gridRows);
+    }
+    @Test public void withoutSplitNavigationMatchesThePlainGrid() throws Exception {
+        List<JSONObject> tasks=new ArrayList<>(); for(int i=0;i<7;i++) tasks.add(task("T"+i,i%2==0?0:2));
+        for(int columns=1;columns<=4;columns++){
+            var layout=new ScreenSections(tasks,MAIN_TOP,0,columns,false); int n=tasks.size();
+            assertEquals(1,layout.sections.size());
+            for(int i=0;i<n;i++){
+                assertEquals(i/columns,layout.gridRow[i]); assertEquals(i%columns,layout.col[i]);
+                assertEquals(i<columns?-1:i-columns,layout.up(i));
+                assertEquals(i+columns>=n,layout.belowMissing(i));
+                if(i+columns<n) assertEquals(i+columns,layout.down(i));
+                assertEquals(i%columns>0?i-1:-1,layout.left(i));
+                assertEquals(i%columns<columns-1&&i+1<n?i+1:-1,layout.right(i));
+                assertEquals(i%columns==columns-1,layout.rightEdge(i));
+            }
+        }
+    }
+    @Test public void downReachesAShorterNextSectionInsteadOfSkippingIt() throws Exception {
+        List<JSONObject> tasks=ScreenSections.arrange(List.of(task("A",0),task("B",0),task("C",0),task("D",2)),MAIN_TOP,0);
+        var layout=new ScreenSections(tasks,MAIN_TOP,0,3,true);
+        assertFalse(layout.belowMissing(2)); assertEquals(3,layout.down(2));
+        assertEquals(0,layout.up(3)); assertEquals(-1,layout.up(0));
+        assertTrue(layout.belowMissing(3)); assertEquals(-1,layout.down(3));
+    }
+    @Test public void listColumnsPutTopOnTheLeftAndMoveSidewaysBetweenScreens() throws Exception {
+        // top: A B C (0..2), bottom: D E (3..4)
+        List<JSONObject> tasks=ScreenSections.arrange(List.of(task("A",0),task("D",2),task("B",0),task("E",2),task("C",0)),MAIN_TOP,0);
+        var layout=new ScreenSections(tasks,MAIN_TOP,0,1,true,ScreenSections.Arrangement.COLUMNS);
+        assertEquals(2,layout.columns); assertEquals(3,layout.cardRows);
+        assertArrayEquals(new int[]{0,0,0,1,1},layout.col); assertArrayEquals(new int[]{0,1,2,0,1},layout.gridRow);
+        assertEquals(-1,layout.up(0)); assertEquals(1,layout.down(0)); assertTrue(layout.belowMissing(2)); assertEquals(-1,layout.down(2));
+        assertEquals(3,layout.right(0)); assertEquals(4,layout.right(2)); assertEquals(-1,layout.left(0));
+        assertEquals(1,layout.left(4)); assertEquals(-1,layout.right(4)); assertTrue(layout.rightEdge(4)); assertFalse(layout.rightEdge(1));
+        assertEquals(2,layout.downFallback(2,5));
+    }
+    @Test public void listColumnsKeepBottomOnTheRightWhenTopIsEmpty() throws Exception {
+        List<JSONObject> tasks=ScreenSections.arrange(List.of(task("D",2),task("E",2)),MAIN_TOP,0);
+        var layout=new ScreenSections(tasks,MAIN_TOP,0,1,true,ScreenSections.Arrangement.COLUMNS);
+        assertArrayEquals(new int[]{1,1},layout.col); assertEquals(1,layout.slot(0));
+        assertEquals(-1,layout.left(0)); assertTrue(layout.rightEdge(0));
+    }
+    @Test public void cardRowsPutEachScreenOnItsOwnRow() throws Exception {
+        // top: A B C (0..2), bottom: D (3)
+        List<JSONObject> tasks=ScreenSections.arrange(List.of(task("A",0),task("B",0),task("C",0),task("D",2)),MAIN_TOP,0);
+        var layout=new ScreenSections(tasks,MAIN_TOP,0,1,true,ScreenSections.Arrangement.ROWS);
+        assertEquals(2,layout.cardRows); assertArrayEquals(new int[]{0,1,2,0},layout.col); assertEquals(1,layout.slot(3));
+        assertEquals(1,layout.right(0)); assertEquals(-1,layout.right(2)); assertTrue(layout.rightEdge(2));
+        assertEquals(3,layout.down(2)); assertFalse(layout.belowMissing(2)); assertTrue(layout.belowMissing(3));
+        assertEquals(0,layout.up(3)); assertEquals(-1,layout.up(1));
+        assertEquals(3,layout.downFallback(3,4));
+        assertEquals(-1,layout.sections.get(1).dividerRow);
+    }
+    @Test public void shortRowInsideOneSectionStillLeadsToTheDock() throws Exception {
+        List<JSONObject> tasks=ScreenSections.arrange(List.of(task("A",0),task("B",0),task("C",0),task("D",0),task("E",2)),MAIN_TOP,0);
+        var layout=new ScreenSections(tasks,MAIN_TOP,0,3,true);
+        assertTrue(layout.belowMissing(2)); assertEquals(3,layout.down(2));
+        assertFalse(layout.belowMissing(3)); assertEquals(4,layout.down(3));
+    }
+}

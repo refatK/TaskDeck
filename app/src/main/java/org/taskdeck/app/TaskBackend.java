@@ -53,6 +53,10 @@ public class TaskBackend extends ITaskBackend.Stub {
             if(label.contains("wavelauncher")||info.activityInfo.packageName.equals("com.wavelauncher")) result.add(info.activityInfo.packageName);
         } return result;
     }
+    /** Hidden TaskInfo.displayId; -1 when Android does not report one (for example a task that is no longer running). */
+    private static int displayOf(TaskInfo task){
+        try { return task.getClass().getField("displayId").getInt(task); } catch(ReflectiveOperationException unavailable){ return -1; }
+    }
     private int user() throws Exception { return (Integer)call(UserHandle.getUserHandleForUid(context.getApplicationInfo().uid),"getIdentifier",new Class[]{}); }
     private String home() {
         ResolveInfo info=context.getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),PackageManager.MATCH_DEFAULT_ONLY);
@@ -149,10 +153,11 @@ public class TaskBackend extends ITaskBackend.Stub {
                 String window=task.taskDescription==null?"":String.valueOf(task.taskDescription.getLabel()); if(window.equals("null")||window.isEmpty()) window="Window "+task.taskId;
                 rows.put(new JSONObject().put("id",task.taskId).put("package",name).put("label",label).put("windowLabel",window)
                     .put("recentRank",rank++).put("removable",!mandatory&&!manual).put("mandatoryProtected",mandatory)
-                    .put("userProtected",manual).put("launcher",launcher).put("home",name.equals(home)).put("pssKb",-1).put("memoryState","loading"));
+                    .put("userProtected",manual).put("launcher",launcher).put("home",name.equals(home)).put("pssKb",-1).put("memoryState","loading")
+                    .put("displayId",displayOf(task)).put("running",task.isRunning));
             }
             String warning=home.isEmpty()?"HOME discovery unavailable":protectedApps.contains("!input-method-discovery-unavailable")?"Keyboard discovery unavailable":"";
-            return new JSONObject().put("uid",android.os.Process.myUid()).put("sdk",Build.VERSION.SDK_INT).put("backendVersion",9).put("tasks",rows)
+            return new JSONObject().put("uid",android.os.Process.myUid()).put("sdk",Build.VERSION.SDK_INT).put("backendVersion",10).put("tasks",rows)
                 .put("protectionWarning",warning).put("previousTask",previousTask(recent,home)).toString();
         } catch(Exception failure){ return error(failure); }
     }
