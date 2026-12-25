@@ -39,6 +39,16 @@ public class ScreenSectionsTest {
         assertEquals(-1,ScreenSections.moveTarget(task("LocalSend",-1).put("lastDisplayId",2),MAIN_TOP)); assertEquals(-1,ScreenSections.moveTarget(task("Virtual",9),MAIN_TOP));
         assertEquals(-1,ScreenSections.moveTarget(task("Launcher",0).put("launcher",true),MAIN_TOP)); assertEquals(-1,ScreenSections.moveTarget(task("Game",0),List.of(0)));
     }
+    @Test public void swapUsesTheMostRecentRunningAppOnEachScreen() throws Exception {
+        List<JSONObject> recents=List.of(task("Stopped",-1),task("Game",0),task("Home",2).put("home",true),task("Notes",2),task("Older",0));
+        assertEquals("Game",ScreenSections.front(recents,0).optString("label"));
+        assertNull("home is in front on the bottom screen",ScreenSections.front(recents,2));
+        assertEquals("Notes",ScreenSections.front(List.of(task("Notes",2),task("Home",2).put("home",true)),2).optString("label"));
+        // Recents order can lag behind what is in front; the per-screen layer wins when known.
+        List<JSONObject> layered=List.of(task("Notes",0).put("layer",2),task("Home",0).put("home",true).put("layer",0),task("Game",2).put("layer",1),task("Older",2).put("layer",3));
+        assertNull(ScreenSections.front(layered,0)); assertEquals("Game",ScreenSections.front(layered,2).optString("label"));
+        assertNull(ScreenSections.front(List.of(task("Home",2).put("launcher",true)),2));
+    }
     @Test public void topSectionFollowsTheTopScreenSetting() throws Exception {
         List<JSONObject> sorted=List.of(task("Game",0),task("Obtainium",2),group("Cocoon",0,2));
         assertEquals(List.of("Obtainium","Game","Cocoon"),labels(ScreenSections.arrange(sorted,MAIN_BOTTOM,0)));

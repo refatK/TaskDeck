@@ -57,6 +57,25 @@ public class TaskBackend extends ITaskBackend.Stub {
     private static int displayOf(TaskInfo task){
         try { return task.getClass().getField("displayId").getInt(task); } catch(ReflectiveOperationException unavailable){ return -1; }
     }
+    /** Front-to-back position of each task on its display (0 = front), from the hidden per-display root task list; empty when unavailable. */
+    private Map<Integer,Integer> layers(){
+        Map<Integer,Integer> layers=new HashMap<>();
+        try {
+            Object manager=manager(); android.hardware.display.DisplayManager displays=context.getSystemService(android.hardware.display.DisplayManager.class);
+            if(displays==null) return layers;
+            for(android.view.Display display:displays.getDisplays()){
+                Object roots;
+                try { roots=call(manager,"getAllRootTaskInfosOnDisplay",new Class[]{int.class},display.getDisplayId()); }
+                catch(NoSuchMethodException olderAndroid){ roots=call(manager,"getAllStackInfosOnDisplay",new Class[]{int.class},display.getDisplayId()); }
+                if(!(roots instanceof List)) continue; int layer=0;
+                for(Object root:(List<?>)roots){
+                    int[] ids; try { ids=(int[])root.getClass().getField("childTaskIds").get(root); } catch(NoSuchFieldException older){ ids=(int[])root.getClass().getField("taskIds").get(root); }
+                    if(ids!=null) for(int id:ids) layers.putIfAbsent(id,layer++);
+                }
+            }
+        } catch(Exception unavailable){ layers.clear(); }
+        return layers;
+    }
     private int user() throws Exception { return (Integer)call(UserHandle.getUserHandleForUid(context.getApplicationInfo().uid),"getIdentifier",new Class[]{}); }
     private String home() {
         ResolveInfo info=context.getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),PackageManager.MATCH_DEFAULT_ONLY);
@@ -148,7 +167,7 @@ public class TaskBackend extends ITaskBackend.Stub {
     }
     @Override public synchronized String readTasks(){
         try {
-            JSONArray rows=new JSONArray(); List<TaskInfo> recent=tasks(); String home=home();
+            JSONArray rows=new JSONArray(); List<TaskInfo> recent=tasks(); String home=home(); Map<Integer,Integer> layers=layers();
             Set<String> protectedApps=protectedPackages(),launchers=launcherPackages(home); int rank=0;
             for(TaskInfo task:recent){
                 String name=packageOf(task); if(name.isEmpty()||name.equals(context.getPackageName())) continue;
@@ -159,7 +178,7 @@ public class TaskBackend extends ITaskBackend.Stub {
                 rows.put(new JSONObject().put("id",task.taskId).put("package",name).put("label",label).put("windowLabel",window)
                     .put("recentRank",rank++).put("removable",!mandatory&&!manual).put("mandatoryProtected",mandatory)
                     .put("userProtected",manual).put("launcher",launcher).put("home",name.equals(home)).put("pssKb",-1).put("memoryState","loading")
-                    .put("displayId",displayOf(task)).put("running",task.isRunning));
+                    .put("displayId",displayOf(task)).put("running",task.isRunning).put("layer",layers.getOrDefault(task.taskId,-1)));
             }
             String warning=home.isEmpty()?"HOME discovery unavailable":protectedApps.contains("!input-method-discovery-unavailable")?"Keyboard discovery unavailable":"";
             return new JSONObject().put("uid",android.os.Process.myUid()).put("sdk",Build.VERSION.SDK_INT).put("backendVersion",12).put("tasks",rows)

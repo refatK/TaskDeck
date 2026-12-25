@@ -39,7 +39,7 @@ final class SettingsBackup {
         }
         if(clean.has("quickAccess")&&new JSONArray(clean.getString("quickAccess")).length()>(clean.optString("dockStyle","thumb").equals("thumb")?6:8))throw new JSONException("Dock exceeds layout limit");
         if(ShortcutKeys.conflicts(ShortcutKeys.decode(clean.optString("shortcutChord")),ShortcutKeys.decode(clean.optString("quickSwitchChord"))))throw new JSONException("Conflicting shortcuts");
-        Set<Integer> used=new HashSet<>();for(String a:ControllerBindings.ACTIONS){int code=clean.optInt("map_"+a,clean.optBoolean("swapped")?ControllerBindings.swapped(ControllerBindings.DEFAULTS[Arrays.asList(ControllerBindings.ACTIONS).indexOf(a)]):ControllerBindings.DEFAULTS[Arrays.asList(ControllerBindings.ACTIONS).indexOf(a)]);if(!used.add(code))throw new JSONException("Duplicate action mapping");}
+        Set<Integer> used=new HashSet<>();for(String a:ControllerBindings.ACTIONS){if(ControllerBindings.DUAL_SCREEN.contains(a)&&!clean.has("map_"+a))continue;int code=clean.optInt("map_"+a,clean.optBoolean("swapped")?ControllerBindings.swapped(ControllerBindings.DEFAULTS[Arrays.asList(ControllerBindings.ACTIONS).indexOf(a)]):ControllerBindings.DEFAULTS[Arrays.asList(ControllerBindings.ACTIONS).indexOf(a)]);if(!used.add(code))throw new JSONException("Duplicate action mapping");}
         return clean;
     }
     private static void packages(JSONArray array,int limit) throws JSONException {if(array.length()>limit)throw new JSONException("Too many apps");Set<String> seen=new HashSet<>();for(int i=0;i<array.length();i++){Object p=array.get(i);if(!(p instanceof String)||!((String)p).matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")||!seen.add((String)p))throw new JSONException("Invalid/duplicate app package");}}

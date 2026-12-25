@@ -58,6 +58,16 @@ final class ScreenSections {
         int here=section(task,order,order.get(0));
         return here==order.get(0)?order.get(1):order.get(0);
     }
+    /** Front app of a screen: its frontmost task by layer (TaskDeck itself is never listed), else the most recent running one; none when a launcher is in front there. */
+    static JSONObject front(List<JSONObject> tasks,int display){
+        JSONObject front=null;
+        for(JSONObject task:tasks){
+            if(!task.optBoolean("running") || task.optInt("displayId",-1)!=display) continue;
+            int layer=task.optInt("layer",-1);
+            if(front==null || layer>=0 && (front.optInt("layer",-1)<0 || layer<front.optInt("layer",-1))) front=task;
+        }
+        return front==null || front.optBoolean("launcher") || front.optBoolean("home")?null:front;
+    }
     /** Stable: top section first, keeping the user's sort order inside each section. */
     static List<JSONObject> arrange(List<JSONObject> tasks,List<Integer> order,int main){
         List<JSONObject> result=new ArrayList<>();

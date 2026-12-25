@@ -232,7 +232,7 @@ public class SwitcherActivity extends Activity {
         status=smallNote(formInfo,""); status.setVisibility(View.GONE);
     }
     private TextView note(LinearLayout parent,String value){ TextView v=text(parent,value,13,true); v.setPadding(0,dp(2),0,dp(2)); return v; }
-    private String actionFor(String key){ switch(key){ case "A":return "open"; case "B":return "exit"; case "X":return "close"; case "Y":return "clear"; case "Select":return "options"; default:return "others"; } }
+    private String actionFor(String key){ switch(key){ case "A":return "open"; case "B":return "exit"; case "X":return "close"; case "Y":return "clear"; case "Select":return "options"; case "L1":return "move"; case "L2":return "swap"; default:return "others"; } }
     private Button controllerButton(LinearLayout parent,String key,String label,String icon,Runnable action){
         String printed=ControllerBindings.badge(prefs(),actionFor(key)); Button b=compactButton(button(parent,label,action));
         Drawable badge=new ControllerBadge(printed,theme.text); boolean shoulder=printed.length()>1&&!ControllerBadge.symbol(printed); badge.setBounds(0,0,dp(shoulder?25:22),dp(shoulder?18:22));
@@ -461,7 +461,7 @@ public class SwitcherActivity extends Activity {
         HorizontalScrollView hints=new HorizontalScrollView(this); hints.setHorizontalScrollBarEnabled(false); hints.setFillViewport(true); header.addView(hints,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout actions=new LinearLayout(this); actions.setGravity(Gravity.CENTER_VERTICAL|Gravity.START); hints.addView(actions);
         controllerButton(actions,"A","Open","open",this::openSelected); controllerButton(actions,"B","Exit","exit",this::finish); controllerButton(actions,"X","Close","close",this::closeSelected);
-        controllerButton(actions,"Y","Close all","all",this::closeAll); controllerButton(actions,"R1","Close all but current","others",this::closeOthers); controllerButton(actions,"Select","Options","options",this::protectSelected);
+        if(DisplayResolver.dualScreen(this)){ controllerButton(actions,"L2","Swap","swap",this::swapScreens).setContentDescription("Swap screens"); controllerButton(actions,"L1","Move","move",this::moveSelected).setContentDescription("Move to other screen"); } controllerButton(actions,"Y","Close all","all",this::closeAll); controllerButton(actions,"R1","Close all but current","others",this::closeOthers); controllerButton(actions,"Select","Options","options",this::protectSelected);
         View startDivider=new View(this);startDivider.setBackgroundColor(theme.muted);startDivider.setAlpha(.35f);startDivider.setTag("startDivider");LinearLayout.LayoutParams startGap=new LinearLayout.LayoutParams(dp(1),dp(20));startGap.setMargins(dp(compactToolbar()?4:6),0,dp(compactToolbar()?6:10),0);header.addView(startDivider,startGap);
         Button settings=compactButton(button(header,"Settings",()->show(Page.SETTINGS)));settings.setText("");settings.setContentDescription("Settings");settings.setTooltipText("Start: Settings");settings.setCompoundDrawables(null,null,null,null);settings.setForeground(new SettingsHint(theme.text,getResources().getDisplayMetrics().density));settings.setPadding(0,0,0,0);((LinearLayout.LayoutParams)settings.getLayoutParams()).width=dp(compactToolbar()?58:74);toolbarSurface(settings);((StateListDrawable)settings.getBackground()).getStateDrawable(3).setAlpha(0);tools.add(settings);
         LinearLayout stats=row(root); stats.setOrientation(LinearLayout.VERTICAL); status=text(stats,"",11,true); status.setPadding(0,0,0,0); status.setLayoutParams(new LinearLayout.LayoutParams(-1,-2)); compactMemory=text(stats,"",11,true); compactMemory.setPadding(dp(10),dp(8),dp(10),dp(8)); compactMemory.setBackground(ramSurface()); compactMemory.setLayoutParams(new LinearLayout.LayoutParams(-1,-2)); status.setVisibility(View.GONE); status.setMaxLines(1); status.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -744,7 +744,7 @@ public class SwitcherActivity extends Activity {
     private void mappingPage(){
         formPage("Button mapping");
         for(int i=0;i<ControllerBindings.ACTIONS.length;i++){
-            String action=ControllerBindings.ACTIONS[i],name=ControllerBindings.NAMES[i];
+            String action=ControllerBindings.ACTIONS[i],name=ControllerBindings.NAMES[i]; if(ControllerBindings.DUAL_SCREEN.contains(action)&&!DisplayResolver.dualScreen(this)) continue;
             Button option=compactButton(button(formMain,name,()->{ bindingAction=action; show(Page.BIND); })); String printed=ControllerBindings.badge(prefs(),action);
             Drawable badge=new ControllerBadge(printed,theme.text); badge.setBounds(0,0,dp(printed.length()>1&&!ControllerBadge.symbol(printed)?30:22),dp(22)); option.setCompoundDrawables(badge,null,null,null); option.setContentDescription(name+": "+printed);
             option.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(40)));
@@ -1074,8 +1074,6 @@ public class SwitcherActivity extends Activity {
         }); options.add(toggle);
         Drawable lock=getDrawable(R.drawable.ic_lock); if(lock!=null){ lock.setTint(theme.text); lock.setBounds(0,0,dp(22),dp(22)); toggle.setCompoundDrawables(lock,null,null,null); }
         if(task.optInt("windowCount",1)>1) options.add(button(panel,"Choose window",()->{ protectionPopup.dismiss(); windowGroup=task; detailsPage=0; show(Page.WINDOWS); }));
-        int moveTo=ScreenSections.moveTarget(task,screenOrder);
-        if(moveTo>=0) options.add(button(panel,moveTo==screenOrder.get(0)?"Move to top screen":"Move to bottom screen",()->{ protectionPopup.dismiss(); confirmMove(()->moveTask(task,moveTo)); }));
         if(launcher&&!mandatory) options.add(button(panel,"Restart launcher",()->{ protectionPopup.dismiss(); restartLauncher(task); }));
         options.add(button(panel,QuickAccess.read(prefs()).contains(task.optString("package"))?"Remove from Dock":"Pin to Dock",()->{ protectionPopup.dismiss(); pin(task.optString("package")); }));
         while(controls.size()>previous) controls.remove(controls.size()-1);
@@ -1089,12 +1087,27 @@ public class SwitcherActivity extends Activity {
         if(prefs().getBoolean("moveWarned",false)){ move.run(); return; }
         choice("Some apps restart when moved, because the screens are different sizes. Save game progress first.",new String[]{"Move","Cancel"},0,picked->{ if(picked!=0) return; prefs().edit().putBoolean("moveWarned",true).apply(); move.run(); });
     }
+    /** Moves the selected card to the other screen (L1 or the Move button). */
+    private void moveSelected(){
+        JSONObject task=selected(); if(task==null) return; int to=ScreenSections.moveTarget(task,screenOrder);
+        if(to<0){ Toast.makeText(this,"Only apps running on one screen can be moved",Toast.LENGTH_SHORT).show(); return; }
+        confirmMove(()->moveTask(task,to));
+    }
+    /** Swaps the front app of the top and bottom screens, then closes like opening an app; with an app on only one screen, that app moves. The app coming to TaskDeck's screen moves last, so it gets focus there. */
+    private void swapScreens(){ if(screenOrder.size()<2) return;
+        int top=screenOrder.get(0),bottom=screenOrder.get(1); JSONObject upper=ScreenSections.front(rawTasks,top),lower=ScreenSections.front(rawTasks,bottom);
+        if(upper==null&&lower==null){ Toast.makeText(this,"No apps to swap",Toast.LENGTH_SHORT).show(); return; }
+        List<JSONObject> windows=new ArrayList<>(); List<Integer> targets=new ArrayList<>();
+        if(upper!=null){ windows.add(upper); targets.add(bottom); } if(lower!=null){ windows.add(lower); targets.add(top); }
+        if(windows.size()>1&&targets.get(0)==DisplayResolver.current(this)){ Collections.reverse(windows); Collections.reverse(targets); }
+        confirmMove(()->moveWindows(windows,targets,true));
+    }
     private void moveTask(JSONObject task,int display){
         List<JSONObject> windows=new ArrayList<>(); JSONArray members=task.optJSONArray("members");
         if(members==null) windows.add(task); else for(int i=0;i<members.length();i++){ JSONObject member=members.optJSONObject(i); if(member!=null) windows.add(member); }
-        moveWindows(windows,Collections.nCopies(windows.size(),display));
+        moveWindows(windows,Collections.nCopies(windows.size(),display),false);
     }
-    private void moveWindows(List<JSONObject> windows,List<Integer> targets){
+    private void moveWindows(List<JSONObject> windows,List<Integer> targets,boolean close){
         ITaskBackend backend=app.backend; if(backend==null||busy) return; busy=true;
         app.request("Move app",5000,()->{
             JSONObject result=new JSONObject();
@@ -1102,7 +1115,8 @@ public class SwitcherActivity extends Activity {
             return result;
         },result->{
             busy=false; if(isDestroyed()||isFinishing()) return;
-            if(result.has("error")){ feedback=result.optString("error"); updateStatus(); return; }
+            if(result.has("error")){ Toast.makeText(this,result.optString("error"),Toast.LENGTH_LONG).show(); return; }
+            if(close){ finish(); return; }
             refocus(); refresh();
         });
     }
@@ -1272,6 +1286,8 @@ public class SwitcherActivity extends Activity {
         if(page==Page.APPS){
             if(key==ControllerBindings.code(prefs(),"others")){ if(event.getAction()==0&&event.getRepeatCount()==0) closeOthers(); return true; }
             if(key==ControllerBindings.code(prefs(),"options")){ if(event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0 && !toolZone) protectSelected(); return true; }
+            if(screenOrder.size()>1&&key==ControllerBindings.code(prefs(),"move")){ if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0&&!toolZone&&!dockZone) moveSelected(); return true; }
+            if(screenOrder.size()>1&&key==ControllerBindings.code(prefs(),"swap")){ if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0) swapScreens(); return true; }
             if(key>=KeyEvent.KEYCODE_DPAD_UP && key<=KeyEvent.KEYCODE_DPAD_RIGHT){
                 if(event.getAction()==KeyEvent.ACTION_DOWN) navigate(key==KeyEvent.KEYCODE_DPAD_LEFT?-1:key==KeyEvent.KEYCODE_DPAD_RIGHT?1:key==KeyEvent.KEYCODE_DPAD_UP?-2:2); return true;
             }
