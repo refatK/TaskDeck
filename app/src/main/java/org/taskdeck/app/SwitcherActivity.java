@@ -575,6 +575,8 @@ public class SwitcherActivity extends Activity {
     }
     /** Cards view on a split device: top-screen row above bottom-screen row, each scrolling on its own, with a thin line between. */
     /** Touch: drag a card toward the other screen's section to move it there (up/down when sections are stacked or in rows, left/right between the List columns). A vertical drag still scrolls a grid that scrolls. */
+    // The listener only takes drags; a tap returns false and reaches the card's own click listener, so performClick still runs.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     private void swipeToMove(View card,JSONObject task){
         int target=sections!=null&&sections.split&&prefs().getBoolean("swipeMove",true)?ScreenSections.moveTarget(task,screenOrder):-1; if(target<0){ card.setOnTouchListener(this::recordCardDown); return; }
         ScreenSections.Arrangement arrangement=sections.arrangement; boolean vertical=arrangement!=ScreenSections.Arrangement.COLUMNS,towardTop=target==screenOrder.get(0);

@@ -121,6 +121,8 @@ public final class QuickAccessDock extends LinearLayout {
         return swipeActive;
     }
     @Override public boolean onInterceptTouchEvent(MotionEvent e){ return trackSwipe(e)||super.onInterceptTouchEvent(e); }
+    // Only tracks vertical swipes; the Dock background has no tap action (icons handle their own clicks).
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     @Override public boolean onTouchEvent(MotionEvent e){
         // Also starts on the Dock background between icons, which no child takes.
         if(e.getActionMasked()==MotionEvent.ACTION_DOWN){ trackSwipe(e); return swipeTracking||super.onTouchEvent(e); }
