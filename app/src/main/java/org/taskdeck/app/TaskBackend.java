@@ -54,6 +54,10 @@ public class TaskBackend extends ITaskBackend.Stub {
         } return result;
     }
     /** Hidden TaskInfo.displayId; -1 when Android does not report one (for example a task that is no longer running). */
+    /** Hidden TaskInfo.lastActiveTime; equal fallbacks keep the recents order (the sort is stable). */
+    private static long lastActive(TaskInfo task){
+        try { return task.getClass().getField("lastActiveTime").getLong(task); } catch(ReflectiveOperationException unavailable){ return 0; }
+    }
     private static int displayOf(TaskInfo task){
         try { return task.getClass().getField("displayId").getInt(task); } catch(ReflectiveOperationException unavailable){ return -1; }
     }
@@ -169,7 +173,9 @@ public class TaskBackend extends ITaskBackend.Stub {
         try {
             JSONArray rows=new JSONArray(); List<TaskInfo> recent=tasks(); String home=home(); Map<Integer,Integer> layers=layers();
             Set<String> protectedApps=protectedPackages(),launchers=launcherPackages(home); int rank=0;
-            for(TaskInfo task:recent){
+            // Android reorders the recents list only for the main display, but updates lastActiveTime on every display, so rank by that.
+            List<TaskInfo> byRecency=new ArrayList<>(recent); byRecency.sort((a,b)->Long.compare(lastActive(b),lastActive(a)));
+            for(TaskInfo task:byRecency){
                 String name=packageOf(task); if(name.isEmpty()||name.equals(context.getPackageName())) continue;
                 ApplicationInfo info; try { info=app(name); } catch(PackageManager.NameNotFoundException ignored){ continue; }
                 boolean launcher=launchers.contains(name),mandatory=!removable(task,home,protectedApps),manual=userProtected.contains(name);
@@ -181,7 +187,7 @@ public class TaskBackend extends ITaskBackend.Stub {
                     .put("displayId",displayOf(task)).put("running",task.isRunning).put("layer",layers.getOrDefault(task.taskId,-1)));
             }
             String warning=home.isEmpty()?"HOME discovery unavailable":protectedApps.contains("!input-method-discovery-unavailable")?"Keyboard discovery unavailable":"";
-            return new JSONObject().put("uid",android.os.Process.myUid()).put("sdk",Build.VERSION.SDK_INT).put("backendVersion",13).put("tasks",rows)
+            return new JSONObject().put("uid",android.os.Process.myUid()).put("sdk",Build.VERSION.SDK_INT).put("backendVersion",14).put("tasks",rows)
                 .put("protectionWarning",warning).put("previousTask",previousTask(recent,home)).toString();
         } catch(Exception failure){ return error(failure); }
     }
