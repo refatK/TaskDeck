@@ -557,6 +557,8 @@ public class SwitcherActivity extends Activity {
             badge.setVisibility(View.GONE);badge.setTag("taskCloseHint");if(!locked){String closeBadge=ControllerBindings.badge(prefs(),"close");Drawable glyph=new ControllerBadge(closeBadge,theme.text);glyph.setBounds(0,0,dp(closeBadge.length()>1&&!ControllerBadge.symbol(closeBadge)?26:18),dp(18));badge.setCompoundDrawables(glyph,null,null,null);badge.setCompoundDrawablePadding(dp(4));badge.setContentDescription(closeBadge+": "+(failedPackage(task.optString("package"))?"Retry close":"Close app"));}
             if(!horizontal){ name.setPadding(0,0,0,0); usage.setPadding(0,0,0,0); badge.setPadding(0,0,0,0); badge.setVisibility(View.GONE); }
 
+            // Fit all: the icon's 24dp minimum can push the RAM line out of a short card, so shrink the icon to the room left, or drop it below 16dp.
+            if(fit&&!tiny){ int over=dp(8+8+18+6+8+2+3)+icon.getLayoutParams().height+textHeight(name)+textHeight(usage)-cellHeight; if(over>0){ int fitted=icon.getLayoutParams().height-over; if(fitted<dp(16)) icon.setVisibility(View.GONE); else { icon.getLayoutParams().width=fitted; icon.getLayoutParams().height=fitted; } } }
             if(!tiny&&!list){name.setPadding(0,dp(8),0,dp(2));usage.setPadding(0,dp(3),0,0);stack.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{float roomAbove=Math.max(0,(card.getHeight()-stack.getHeight())/2f-card.getPaddingTop());stack.setTranslationY(-Math.min(dp(12),roomAbove));});}
 
             card.setContentDescription(task.optString("label")+(isCurrent(task.optString("package"))?", Current app":"")+(screenTag!=null?", "+screenTag:"")+(failedPackage(task.optString("package"))?", Close not confirmed; retry with "+ControllerBindings.badge(prefs(),"close"):""));
@@ -607,6 +609,7 @@ public class SwitcherActivity extends Activity {
             }
         });
     }
+    private static int textHeight(TextView t){ android.graphics.Paint.FontMetricsInt m=t.getPaint().getFontMetricsInt(); return m.bottom-m.top; }
     /** Where the last touch on a card started, so a tap in its corner close button closes instead of opening. */
     private float cardDownX=-1,cardDownY=-1;
     private boolean recordCardDown(View v,MotionEvent e){ if(e.getActionMasked()==MotionEvent.ACTION_DOWN){ cardDownX=e.getX(); cardDownY=e.getY(); } return false; }
