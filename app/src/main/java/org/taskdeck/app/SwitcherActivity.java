@@ -560,7 +560,7 @@ public class SwitcherActivity extends Activity {
             if(!tiny&&!list){name.setPadding(0,dp(8),0,dp(2));usage.setPadding(0,dp(3),0,0);stack.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{float roomAbove=Math.max(0,(card.getHeight()-stack.getHeight())/2f-card.getPaddingTop());stack.setTranslationY(-Math.min(dp(12),roomAbove));});}
 
             card.setContentDescription(task.optString("label")+(isCurrent(task.optString("package"))?", Current app":"")+(screenTag!=null?", "+screenTag:"")+(failedPackage(task.optString("package"))?", Close not confirmed; retry with "+ControllerBindings.badge(prefs(),"close"):""));
-            boolean closeButton=prefs().getBoolean("cardClose",false)&&closable(task); if(closeButton) card.setForeground(new CardCloseButton(theme.text,theme.raised,dp(tiny?18:22),dp(tiny?4:6)));
+            boolean closeButton=prefs().getBoolean("cardClose",false)&&closable(task); if(closeButton){ card.setForeground(new CardCloseButton(theme.text,theme.raised,getResources().getDisplayMetrics().density,tiny)); statuses.setPadding(0,0,dp(CardCloseButton.width(tiny)),0); }
             card.setOnClickListener(v->{ dockZone=false; selection.select(task.optInt("id")); toolZone=false; markSelection(); if(closeButton&&CardCloseButton.hit(v.getWidth(),v.getHeight(),cardDownX,cardDownY,dp(44))) closeSelected(); else openSelected(); });
             card.setOnLongClickListener(v->{ dockZone=false; selection.select(task.optInt("id")); toolZone=false; markSelection(); protectSelected(); return true; });
             swipeToMove(card,task);
