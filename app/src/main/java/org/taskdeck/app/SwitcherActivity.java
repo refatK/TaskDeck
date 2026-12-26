@@ -551,7 +551,7 @@ public class SwitcherActivity extends Activity {
     /** Cards view on a split device: top-screen row above bottom-screen row, each scrolling on its own, with a thin line between. */
     /** Touch: drag a card toward the other screen's section to move it there (up/down when sections are stacked or in rows, left/right between the List columns). A vertical drag still scrolls a grid that scrolls. */
     private void swipeToMove(View card,JSONObject task){
-        int target=sections!=null&&sections.split?ScreenSections.moveTarget(task,screenOrder):-1; if(target<0) return;
+        int target=sections!=null&&sections.split&&prefs().getBoolean("swipeMove",true)?ScreenSections.moveTarget(task,screenOrder):-1; if(target<0) return;
         ScreenSections.Arrangement arrangement=sections.arrangement; boolean vertical=arrangement!=ScreenSections.Arrangement.COLUMNS,towardTop=target==screenOrder.get(0);
         int slop=android.view.ViewConfiguration.get(this).getScaledTouchSlop();
         card.setOnTouchListener(new View.OnTouchListener(){
@@ -751,6 +751,7 @@ public class SwitcherActivity extends Activity {
             button(formInfo,"Button mapping",()->show(Page.MAPPING)); button(formInfo,"Configure shortcuts",()->show(Page.SHORTCUTS));
             smallNote(formInfo,"Service: "+(shortcutServiceEnabled()?"enabled":"access required"));
             smallNote(formInfo,"Choose letter or PlayStation labels, calibrate Confirm or remap individual deck actions.");
+            if(DisplayResolver.dualScreen(this)){ toggle(formInfo,"Swipe apps to move screens",prefs().getBoolean("swipeMove",true),()->{prefs().edit().putBoolean("swipeMove",!prefs().getBoolean("swipeMove",true)).apply();show(Page.SETTINGS);}); smallNote(formInfo,"Drag an app card toward the other screen's section to move it there."); }
         } else if(settingsCategory==2){
             LinearLayout themes=row(formInfo);for(String value:new String[]{"light","dark","oled","auto"}){Button option=button(themes,value.equals("auto")?"Auto":value.equals("oled")?"OLED":value.equals("light")?"Light":"Dark",()->{prefs().edit().putString("theme",value).apply();show(Page.SETTINGS);});option.setSelected(value.equals(prefs().getString("theme","dark")));option.setCompoundDrawables(null,null,null,null);option.setTextSize(12);option.setPadding(dp(16),dp(4),dp(16),dp(4));option.setMinHeight(dp(40));option.setMinimumHeight(dp(40));option.getLayoutParams().height=dp(40);((LinearLayout.LayoutParams)option.getLayoutParams()).topMargin=0;((LinearLayout.LayoutParams)option.getLayoutParams()).bottomMargin=0;}
             accentColors(formInfo);iconLookControls(formInfo,false);
