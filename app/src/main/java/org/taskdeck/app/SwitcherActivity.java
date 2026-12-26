@@ -289,7 +289,7 @@ public class SwitcherActivity extends Activity {
             app.request("Open dock app",5000,()->new JSONObject(openRecent(backend,task,screen)),result->{
                 busy=false;
                 if(isDestroyed()||isFinishing()) return;
-                if(!result.has("error")) finish(); else launchFavoriteFresh(pkg);
+                if(!result.has("error")) opened(screen!=DisplayResolver.NONE?screen:task.optInt("displayId",DisplayResolver.NONE)); else launchFavoriteFresh(pkg);
             });
             return;
         }
@@ -304,11 +304,11 @@ public class SwitcherActivity extends Activity {
         for(JSONObject window:windows) if(window.optBoolean("running")&&!window.optBoolean("launcher")&&!window.optBoolean("home")){
             int display=window.optInt("displayId",-1); if(display==screen){ if(here==null) here=window; } else if(screenOrder.contains(display)) away.add(window);
         }
-        if(!away.isEmpty()){ confirmMove(()->moveWindows(away,Collections.nCopies(away.size(),screen),true)); return; }
+        if(!away.isEmpty()){ confirmMove(()->moveWindows(away,Collections.nCopies(away.size(),screen),()->opened(screen))); return; }
         JSONObject task=here!=null?here:windows.get(0); busy=true;
         app.request("Open dock app",5000,()->new JSONObject(backend.openTaskOn(task.optInt("id"),task.optString("package"),screen)),result->{
             busy=false; if(isDestroyed()||isFinishing()) return;
-            if(!result.has("error")) finish(); else launchFresh(pkg,screen);
+            if(!result.has("error")) opened(screen); else launchFresh(pkg,screen);
         });
     }
     private void launchFavoriteFresh(String pkg){
@@ -316,7 +316,8 @@ public class SwitcherActivity extends Activity {
         try {
             Intent intent=getPackageManager().getLaunchIntentForPackage(pkg);
             if(intent==null){ feedback="App is unavailable or has no launchable screen. Your Dock shortcut has been kept."; updateStatus(); return; }
-            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),DisplayResolver.on(DisplayResolver.dock(DisplayResolver.screens(this),prefs().getString(DisplayResolver.DOCK_SCREEN,DisplayResolver.SAME),prefs().getString(DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN)))); finish();
+            int screen=DisplayResolver.dock(DisplayResolver.screens(this),prefs().getString(DisplayResolver.DOCK_SCREEN,DisplayResolver.SAME),prefs().getString(DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN));
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),DisplayResolver.on(screen)); opened(screen);
         } catch(RuntimeException denied){ feedback="Android could not open "+launchLabel(pkg)+". Your Dock shortcut has been kept."; updateStatus(); }
     }
     private void pin(String pkg){
@@ -750,6 +751,19 @@ public class SwitcherActivity extends Activity {
         root.announceForAccessibility("Setup complete");
         main.postDelayed(()->{ if(page==Page.COMPLETE&&!isFinishing()&&!isDestroyed()) finishSetupAnimation(); },android.animation.ValueAnimator.areAnimatorsEnabled()?950:0);
     }
+    /** Behavior: "Stay open after" with Opening, Moving, Swapping and Clearing side by side; a single-screen device keeps upstream's one toggle. */
+    private void stayOpenToggles(){
+        if(!DisplayResolver.dualScreen(this)){ toggle(formInfo,"Stay open after clearing",!prefs().getBoolean("exitAfterBulk",true),()->{prefs().edit().putBoolean("exitAfterBulk",!prefs().getBoolean("exitAfterBulk",true)).apply();show(Page.SETTINGS);}); return; }
+        TextView label=smallNote(formInfo,"Stay open after"); ((LinearLayout.LayoutParams)label.getLayoutParams()).topMargin=dp(18); LinearLayout choices=row(formInfo); choices.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
+        stayToggle(choices,"Opening","stayAfterOpen",false,false); stayToggle(choices,"Moving","stayAfterMove",false,false); stayToggle(choices,"Swapping","stayAfterSwap",false,false); stayToggle(choices,"Clearing","exitAfterBulk",true,true);
+    }
+    /** One "Stay open after" toggle; exitAfterBulk is stored inverted (true = close), as upstream. */
+    private void stayToggle(LinearLayout parent,String label,String key,boolean fallback,boolean inverted){
+        boolean on=prefs().getBoolean(key,fallback)!=inverted;
+        toggle(parent,label,on,()->{ prefs().edit().putBoolean(key,!prefs().getBoolean(key,fallback)).apply(); show(Page.SETTINGS); });
+        Button option=(Button)parent.getChildAt(parent.getChildCount()-1); LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,dp(48),1); if(parent.getChildCount()>1) size.leftMargin=dp(8); option.setLayoutParams(size);
+        option.setTextSize(12); option.setPadding(dp(4),0,dp(4),0); option.setContentDescription("Stay open after "+label.toLowerCase(java.util.Locale.ROOT)+", "+(on?"on":"off"));
+    }
     private void toggle(LinearLayout parent,String label,boolean enabled,Runnable action){
         Button option=button(parent,label+(enabled?" · On":" · Off"),action); option.setSelected(enabled); option.setContentDescription(label+", "+(enabled?"on":"off"));
         option.setCompoundDrawables(null,null,null,null);
@@ -791,7 +805,7 @@ public class SwitcherActivity extends Activity {
         } else if(settingsCategory==3){
             if(DisplayResolver.dualScreen(this)){screenChoice("Top screen",DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN,new String[]{DisplayResolver.MAIN,DisplayResolver.SECONDARY},new String[]{"Main display","Secondary display"});screenChoice("Open TaskDeck on",DisplayResolver.LAUNCH_SCREEN,DisplayResolver.BOTTOM,new String[]{DisplayResolver.TOP,DisplayResolver.BOTTOM,DisplayResolver.LAST},new String[]{"Top screen","Bottom screen","Last used"});
                 if(Build.VERSION.SDK_INT>=35)smallNote(formInfo,"If a dual-screen app covers TaskDeck, it will suspend the app to display properly.");}
-            if(DisplayResolver.dualScreen(this)){toggle(formInfo,"Swipe apps to move screens",prefs().getBoolean("swipeMove",true),()->{prefs().edit().putBoolean("swipeMove",!prefs().getBoolean("swipeMove",true)).apply();show(Page.SETTINGS);});smallNote(formInfo,"Drag a card toward the other screen.");}toggle(formInfo,"Stay open after clearing",!prefs().getBoolean("exitAfterBulk",true),()->{prefs().edit().putBoolean("exitAfterBulk",!prefs().getBoolean("exitAfterBulk",true)).apply();show(Page.SETTINGS);});closeVibration(formInfo);
+            if(DisplayResolver.dualScreen(this)){toggle(formInfo,"Swipe apps to move screens",prefs().getBoolean("swipeMove",true),()->{prefs().edit().putBoolean("swipeMove",!prefs().getBoolean("swipeMove",true)).apply();show(Page.SETTINGS);});smallNote(formInfo,"Drag a card toward the other screen.");}stayOpenToggles();closeVibration(formInfo);
         } else if(settingsCategory==4){
             button(formInfo,"Add apps to Dock",this::showPicker); button(formInfo,"Dock / Background",()->show(Page.DOCKSTYLE)); button(formInfo,"Icons",()->show(Page.DOCKLOOK)); button(formInfo,"Dock behavior",()->show(Page.DOCKBEHAVIOR));
             smallNote(formInfo,QuickAccess.read(prefs()).size()+" saved / "+QuickAccess.limit(prefs())+" max · use Add apps to Dock to remove or trim extras.");
@@ -1015,14 +1029,14 @@ public class SwitcherActivity extends Activity {
     private void openWindow(JSONObject task){
         ITaskBackend backend=app.backend; if(backend==null||busy) return; busy=true; int screen=reopenScreen(task);
         app.request("Open app",5000,()->new JSONObject(openRecent(backend,task,screen)),result->{
-            busy=false; if(isDestroyed()) return; if(!result.has("error")) finish(); else if(result.optBoolean("notStarted")) launchFresh(task.optString("package"),screen); else { feedback=result.optString("error"); updateStatus(); }
+            busy=false; if(isDestroyed()) return; if(!result.has("error")) opened(screen!=DisplayResolver.NONE?screen:task.optInt("displayId",DisplayResolver.NONE)); else if(result.optBoolean("notStarted")) launchFresh(task.optString("package"),screen); else { feedback=result.optString("error"); updateStatus(); }
         });
     }
     /** Android would not restore the stopped task (it restarts as the app that last launched it, which is in the background), so start the app from TaskDeck, which is in front. */
     private void launchFresh(String pkg,int screen){
         Intent intent=getPackageManager().getLaunchIntentForPackage(pkg);
         if(intent==null){ feedback="Android could not reopen "+launchLabel(pkg); updateStatus(); return; }
-        try { intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); if(screen==DisplayResolver.NONE) startActivity(intent); else startActivity(intent,DisplayResolver.on(screen)); finish(); }
+        try { intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); if(screen==DisplayResolver.NONE) startActivity(intent); else startActivity(intent,DisplayResolver.on(screen)); opened(screen); }
         catch(RuntimeException denied){ feedback="Android could not reopen "+launchLabel(pkg); updateStatus(); }
     }
     private Set<String> protectedApps(){ return new HashSet<>(prefs().getStringSet("protectedApps",Collections.emptySet())); }
@@ -1175,14 +1189,14 @@ public class SwitcherActivity extends Activity {
         List<JSONObject> windows=new ArrayList<>(); List<Integer> targets=new ArrayList<>();
         if(upper!=null){ windows.add(upper); targets.add(bottom); } if(lower!=null){ windows.add(lower); targets.add(top); }
         if(windows.size()>1&&targets.get(0)==DisplayResolver.current(this)){ Collections.reverse(windows); Collections.reverse(targets); }
-        confirmMove(()->moveWindows(windows,targets,true));
+        confirmMove(()->moveWindows(windows,targets,()->stayOrClose("stayAfterSwap")));
     }
     private void moveTask(JSONObject task,int display){
         List<JSONObject> windows=new ArrayList<>(); JSONArray members=task.optJSONArray("members");
         if(members==null) windows.add(task); else for(int i=0;i<members.length();i++){ JSONObject member=members.optJSONObject(i); if(member!=null) windows.add(member); }
-        moveWindows(windows,Collections.nCopies(windows.size(),display),false);
+        moveWindows(windows,Collections.nCopies(windows.size(),display),()->stayOrClose("stayAfterMove"));
     }
-    private void moveWindows(List<JSONObject> windows,List<Integer> targets,boolean close){
+    private void moveWindows(List<JSONObject> windows,List<Integer> targets,Runnable after){
         ITaskBackend backend=app.backend; if(backend==null||busy) return; busy=true;
         app.request("Move app",5000,()->{
             JSONObject result=new JSONObject();
@@ -1191,9 +1205,15 @@ public class SwitcherActivity extends Activity {
         },result->{
             busy=false; if(isDestroyed()||isFinishing()) return;
             if(result.has("error")){ Toast.makeText(this,result.optString("error"),Toast.LENGTH_LONG).show(); return; }
-            if(close){ finish(); return; }
-            refocus(); refresh();
+            after.run();
         });
+    }
+    /** After opening an app: close, as upstream, unless "Stay open after opening" is on; then, like a move, TaskDeck takes focus back and stays in front on its own screen (even over an app opened there). */
+    private void opened(int display){ stayOrClose("stayAfterOpen"); }
+    /** Closes TaskDeck unless the "Stay open after" setting is on; staying, TaskDeck takes focus back and stays in front on its own screen. */
+    private void stayOrClose(String key){
+        if(prefs().getBoolean(key,false)&&screenOrder.size()>1){ refocus(); refresh(); return; }
+        finish();
     }
     /** Android focuses a moved task's screen and brings it to the front; take focus back on TaskDeck's screen, keeping the page and selection. */
     private void refocus(){

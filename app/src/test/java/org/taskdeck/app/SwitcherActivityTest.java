@@ -84,6 +84,28 @@ public class SwitcherActivityTest {
         var launched=Shadows.shadowOf(activity).getNextStartedActivity();assertNotNull(launched);
         assertEquals("test.game7.Main",launched.getComponent().getClassName());assertEquals(7,backend.opened);assertTrue(activity.isFinishing());end(controller);
     }
+    @Test public void movingAnAppClosesTaskDeckUnlessStayOpenIsOn() throws Exception {
+        var controller=start();var activity=controller.get();setField(activity,"screenOrder",new ArrayList<>(List.of(0,2)));JSONObject task=((List<JSONObject>)field(activity,"tasks")).get(0);
+        app.getSharedPreferences("settings",0).edit().putBoolean("stayAfterMove",true).commit();
+        invoke(activity,"moveTask",new Class[]{JSONObject.class,int.class},task,2);drain();assertFalse(activity.isFinishing());
+        app.getSharedPreferences("settings",0).edit().remove("stayAfterMove").commit();
+        invoke(activity,"moveTask",new Class[]{JSONObject.class,int.class},task,2);drain();assertTrue(activity.isFinishing());end(controller);
+    }
+    @Test public void swappingHasItsOwnStayOpenSetting() throws Exception {
+        var controller=start();var activity=controller.get();setField(activity,"screenOrder",new ArrayList<>(List.of(0,2)));app.getSharedPreferences("settings",0).edit().putBoolean("stayAfterOpen",true).putBoolean("stayAfterSwap",true).commit();
+        invoke(activity,"stayOrClose",new Class[]{String.class},"stayAfterSwap");assertFalse(activity.isFinishing());
+        app.getSharedPreferences("settings",0).edit().remove("stayAfterSwap").commit();
+        invoke(activity,"stayOrClose",new Class[]{String.class},"stayAfterSwap");assertTrue("off by default, even with Opening on",activity.isFinishing());end(controller);
+    }
+    @Test public void openingAnAppClosesTaskDeckByDefault() throws Exception {
+        var controller=start();var activity=controller.get();setField(activity,"screenOrder",new ArrayList<>(List.of(0,2)));
+        invoke(activity,"opened",new Class[]{int.class},2);assertTrue(activity.isFinishing());end(controller);
+    }
+    @Test public void stayOpenAfterOpeningRefocusesTaskDeckOnEitherScreen() throws Exception {
+        var controller=start();var activity=controller.get();setField(activity,"screenOrder",new ArrayList<>(List.of(0,2)));app.getSharedPreferences("settings",0).edit().putBoolean("stayAfterOpen",true).commit();
+        for(int screen:new int[]{2,0}){ invoke(activity,"opened",new Class[]{int.class},screen);assertFalse(activity.isFinishing());assertTrue(Shadows.shadowOf(activity).getNextStartedActivity().getBooleanExtra("refocus",false)); }
+        end(controller);
+    }
     @Test public void dockSwipeReopensTheRecentTaskOnTheChosenScreen() throws Exception {
         var controller=start();var activity=controller.get();installLauncher("test.game7","Game");
         invoke(activity,"launchFavoriteOn",new Class[]{String.class,int.class},"test.game7",0);drain();
