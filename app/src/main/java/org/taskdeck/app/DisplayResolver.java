@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.ActivityOptions;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.hardware.display.DeviceProductInfo;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -24,29 +25,53 @@ final class DisplayResolver {
     static final String DOCK_SCREEN="dockScreen", SAME="same";
     /** taskScreens: JSON map of recent task ID to the screen it was last seen on, so an app Android stopped reopens there. Not backed up. */
     static final String TASK_SCREENS="taskScreens";
+    /** externalScreen: also use a display that is not built in (monitor, TV, add-on screen) as the second screen. Off by default. */
+    static final String EXTERNAL="externalScreen";
     static final int NONE=Display.INVALID_DISPLAY;
 
     private DisplayResolver(){}
 
-    /** Built-in screens that can show TaskDeck: the default display first, then public non-default displays by ID. */
-    // TODO: count only built-in screens. Today any public second display qualifies, so a single-screen phone
-    // connected to a TV or monitor (USB-C/HDMI, possibly wireless casting) is treated as dual-screen and TaskDeck
-    // opens on the external display. Fix on API 31+: keep a display only if
-    // getDeviceProductInfo()?.getConnectionToSinkType()==DeviceProductInfo.CONNECTION_TO_SINK_BUILT_IN
-    // (both Duo screens report built-in); below API 31, treat the device as single-screen. Needs testing with an external display.
+    /** Screens that can show TaskDeck in the UI process, honoring the "Use external display" setting. */
     static List<Integer> screens(Context context){
+        return screens(context,context.getSharedPreferences("settings",Context.MODE_PRIVATE).getBoolean(EXTERNAL,false));
+    }
+
+    /**
+     * Screens that can show TaskDeck: the default display first, then public displays by ID. Only built-in panels count
+     * as a second screen, so a phone connected to a TV or monitor stays single-screen; {@code external} also allows the others.
+     */
+    static List<Integer> screens(Context context,boolean external){
         List<Integer> ids=new ArrayList<>();
         DisplayManager manager=context.getSystemService(DisplayManager.class);
         if(manager==null) return ids;
         for(Display display:manager.getDisplays()){
             if(!display.isValid() || (display.getFlags()&Display.FLAG_PRIVATE)!=0) continue;
-            ids.add(display.getDisplayId());
+            if(counts(display.getDisplayId(),builtIn(display),external)) ids.add(display.getDisplayId());
         }
         ids.sort((a,b)->a==Display.DEFAULT_DISPLAY?-1:b==Display.DEFAULT_DISPLAY?1:Integer.compare(a,b));
         return ids;
     }
 
     static boolean dualScreen(Context context){ return screens(context).size()>1; }
+
+    /** Pure rule, so it can be tested without displays: the default display always counts, others when built in or allowed. */
+    static boolean counts(int display,boolean builtIn,boolean external){ return display==Display.DEFAULT_DISPLAY || builtIn || external; }
+
+    /** A built-in panel such as a handheld's second screen. Unknown before API 31, so treated as external there. */
+    static boolean builtIn(Display display){
+        if(Build.VERSION.SDK_INT<31) return false;
+        DeviceProductInfo info=display.getDeviceProductInfo();
+        return info!=null && info.getConnectionToSinkType()==DeviceProductInfo.CONNECTION_TO_SINK_BUILT_IN;
+    }
+
+    /** True while a public display that is not built in is connected, so the "Use external display" setting is worth showing. */
+    static boolean externalConnected(Context context){
+        DisplayManager manager=context.getSystemService(DisplayManager.class);
+        if(manager==null) return false;
+        for(Display display:manager.getDisplays())
+            if(display.isValid() && (display.getFlags()&Display.FLAG_PRIVATE)==0 && display.getDisplayId()!=Display.DEFAULT_DISPLAY && !builtIn(display)) return true;
+        return false;
+    }
 
     /** {top, bottom} display IDs from the main and first secondary display; fewer than two screens gives the list unchanged. */
     static List<Integer> order(List<Integer> screens,String topDisplay){
@@ -97,7 +122,7 @@ final class DisplayResolver {
     }
 
     static int target(Context context,SharedPreferences prefs){
-        return choose(screens(context),prefs.getString(LAUNCH_SCREEN,BOTTOM),prefs.getInt(LAST_DISPLAY,NONE),prefs.getString(TOP_DISPLAY,MAIN));
+        return choose(screens(context,prefs.getBoolean(EXTERNAL,false)),prefs.getString(LAUNCH_SCREEN,BOTTOM),prefs.getInt(LAST_DISPLAY,NONE),prefs.getString(TOP_DISPLAY,MAIN));
     }
 
     /** Launch options for the preferred screen, or null when Android should decide. */

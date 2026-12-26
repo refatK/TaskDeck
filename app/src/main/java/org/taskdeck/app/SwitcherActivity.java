@@ -811,6 +811,7 @@ public class SwitcherActivity extends Activity {
             toggle(formInfo,"Group apps",prefs().getBoolean("groupApps",true),()->{prefs().edit().putBoolean("groupApps",!prefs().getBoolean("groupApps",true)).apply();rebuildTasks();show(Page.SETTINGS);});smallNote(formInfo,"Group apps shows several windows of one app as a single card.");toggle(formInfo,"Close button on app cards",prefs().getBoolean("cardClose",false),()->{prefs().edit().putBoolean("cardClose",!prefs().getBoolean("cardClose",false)).apply();show(Page.SETTINGS);});smallNote(formInfo,"Allows for quick app closing using touch.");
 
         } else if(settingsCategory==3){
+            if(DisplayResolver.externalConnected(this)){toggle(formInfo,"Use external display as second screen",prefs().getBoolean(DisplayResolver.EXTERNAL,false),()->{boolean external=!prefs().getBoolean(DisplayResolver.EXTERNAL,false);prefs().edit().putBoolean(DisplayResolver.EXTERNAL,external).apply();rebuildTasks();show(Page.SETTINGS);if(!external&&!DisplayResolver.screens(this).contains(DisplayResolver.current(this)))leaveExternalDisplay();});smallNote(formInfo,"Off: a connected monitor or TV is left alone. On: it counts as a second screen, for example a dual-screen add-on.");}
             if(DisplayResolver.dualScreen(this)){screenChoice("Top screen",DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN,new String[]{DisplayResolver.MAIN,DisplayResolver.SECONDARY},new String[]{"Main display","Secondary display"});screenChoice("Open TaskDeck on",DisplayResolver.LAUNCH_SCREEN,DisplayResolver.BOTTOM,new String[]{DisplayResolver.TOP,DisplayResolver.BOTTOM,DisplayResolver.LAST},new String[]{"Top screen","Bottom screen","Last used"});
                 if(Build.VERSION.SDK_INT>=35)smallNote(formInfo,"If a dual-screen app covers TaskDeck, it will suspend the app to display properly.");}
             if(DisplayResolver.dualScreen(this)){toggle(formInfo,"Swipe apps to move screens",prefs().getBoolean("swipeMove",true),()->{prefs().edit().putBoolean("swipeMove",!prefs().getBoolean("swipeMove",true)).apply();show(Page.SETTINGS);});smallNote(formInfo,"Drag a card toward the other screen.");}stayOpenToggles();closeVibration(formInfo);
@@ -1224,6 +1225,11 @@ public class SwitcherActivity extends Activity {
         finish();
     }
     /** Android focuses a moved task's screen and brings it to the front; take focus back on TaskDeck's screen, keeping the page and selection. */
+    /** Turning "Use external display" off while TaskDeck is on that display moves it back to the main one, since Android would keep reopening it there. */
+    private void leaveExternalDisplay(){
+        try { startActivity(new Intent(this,SwitcherActivity.class).putExtra("refocus",true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),DisplayResolver.on(android.view.Display.DEFAULT_DISPLAY)); }
+        catch(RuntimeException failure){ android.util.Log.w("TaskDeckDisplay","Could not move TaskDeck back to the main display",failure); }
+    }
     private void refocus(){
         try { startActivity(new Intent(this,SwitcherActivity.class).putExtra("refocus",true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),DisplayResolver.on(DisplayResolver.current(this))); }
         catch(RuntimeException failure){ android.util.Log.w("TaskDeckDisplay","Could not refocus TaskDeck",failure); }

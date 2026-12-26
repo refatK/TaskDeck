@@ -164,6 +164,7 @@ public class TaskDeckApp extends Application {
         values.putString(DisplayResolver.LAUNCH_SCREEN,prefs.getString(DisplayResolver.LAUNCH_SCREEN,DisplayResolver.BOTTOM));
         values.putString(DisplayResolver.TOP_DISPLAY,prefs.getString(DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN));
         values.putInt(DisplayResolver.LAST_DISPLAY,prefs.getInt(DisplayResolver.LAST_DISPLAY,DisplayResolver.NONE));
+        values.putBoolean(DisplayResolver.EXTERNAL,prefs.getBoolean(DisplayResolver.EXTERNAL,false));
         publishHotkeyState("configuration",values);
     }
 

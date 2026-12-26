@@ -62,11 +62,17 @@ public class DisplayResolverTest {
         assertEquals(DisplayResolver.NONE,DisplayResolver.reopen(stopped,task(5,-1,false),List.of(0)));
         assertEquals(DisplayResolver.NONE,DisplayResolver.reopen(stopped,task(5,-1,false),List.of(0,4)));
     }
+    @Test public void onlyBuiltInScreensCountUnlessExternalDisplaysAreAllowed(){
+        assertTrue(DisplayResolver.counts(0,false,false));
+        assertTrue(DisplayResolver.counts(2,true,false));
+        assertFalse(DisplayResolver.counts(2,false,false));
+        assertTrue(DisplayResolver.counts(2,false,true));
+    }
     @Test public void screenSettingsAreBackedUpAndValidated() throws Exception {
-        JSONObject settings=new JSONObject().put("launchScreen","top").put("topDisplay","secondary").put("dockScreen","bottom");
+        JSONObject settings=new JSONObject().put("launchScreen","top").put("topDisplay","secondary").put("dockScreen","bottom").put("externalScreen",true);
         String document=new JSONObject().put("format","TaskDeck settings").put("version",1).put("settings",settings).toString();
         JSONObject clean=SettingsBackup.validate(document);
-        assertEquals("top",clean.getString("launchScreen")); assertEquals("secondary",clean.getString("topDisplay"));
+        assertEquals("top",clean.getString("launchScreen")); assertEquals("secondary",clean.getString("topDisplay")); assertTrue(clean.getBoolean("externalScreen"));
         for(String[] bad:new String[][]{{"launchScreen","main"},{"topDisplay","bottom"},{"dockScreen","last"},{"coveredScreen","suspend"},{"suspendOnOpen","true"}}){
             JSONObject values=new JSONObject().put(bad[0],bad[1]);
             String invalid=new JSONObject().put("format","TaskDeck settings").put("version",1).put("settings",values).toString();
