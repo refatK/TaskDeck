@@ -7,7 +7,7 @@ import org.json.*;
 /** Versioned, allow-listed local configuration. No runtime status or Android grants. */
 final class SettingsBackup {
     static final int MAX_BYTES=65536;
-    private static final Set<String> BOOL=Set.of("dockIndicators","dockMagnify","dockSwapSides","exitAfterBulk","groupApps","psLabels","swapped","quickSwitchEnabled","ramNotifications","shortcutEnabled","vibrateClose","confirmCalibrated","swipeMove");
+    private static final Set<String> BOOL=Set.of("dockIndicators","dockMagnify","dockSwapSides","exitAfterBulk","groupApps","psLabels","swapped","quickSwitchEnabled","ramNotifications","shortcutEnabled","vibrateClose","confirmCalibrated","swipeMove","dockSwipe");
     private static final Set<String> SETS=Set.of("protectedApps","unlockedLaunchers");
     private static final Map<String,List<String>> ENUMS=Map.ofEntries(
         Map.entry("theme",List.of("light","dark","oled","auto")),Map.entry("accentColor",accentKeys()),

@@ -260,6 +260,8 @@ public class SwitcherActivity extends Activity {
             public void options(String pkg){ dockOptions(pkg); } public void add(){ showPicker(); } public void changed(){ renderDock(); }
             public boolean controller(){ return controllerMode; }
             public void touch(){ setInputMode(false); dockZone=false; if(dock!=null) dock.blur(); }
+            public boolean screenSwipe(){ return screenOrder.size()>1&&prefs().getBoolean("dockSwipe",true); }
+            public void launchOn(String pkg,boolean top){ dockZone=true; toolZone=false; dockIndex=Math.max(0,QuickAccess.displayOrder(prefs(),QuickAccess.read(prefs())).indexOf(pkg)); launchFavoriteOn(pkg,screenOrder.get(top?0:1)); }
         }); root.addView(dock,new LinearLayout.LayoutParams(-1,-2)); renderDock();
     }
     private void renderDock(){ if(dock==null||page!=Page.APPS) return; ((LinearLayout.LayoutParams)dock.getLayoutParams()).topMargin=dp(QuickAccess.read(prefs()).isEmpty()?DECK_GAP:DECK_GAP-4); dock.update(theme); if(dockZone&&controllerMode){ dockIndex=Math.max(0,Math.min(dock.items.size()-1,dockIndex)); dock.focusItem(dockIndex); } }
@@ -292,6 +294,22 @@ public class SwitcherActivity extends Activity {
             return;
         }
         launchFavoriteFresh(pkg);
+    }
+    /** Dock swipe: opens a Dock app on the chosen screen. Its running windows on the other screen move there (like Move); a stopped app restarts there. */
+    private void launchFavoriteOn(String pkg,int screen){
+        ITaskBackend backend=app.backend; if(busy) return;
+        List<JSONObject> windows=new ArrayList<>(); for(JSONObject task:rawTasks) if(pkg.equals(task.optString("package"))) windows.add(task);
+        if(backend==null||windows.isEmpty()||changedDockPackages.contains(pkg)){ launchFresh(pkg,screen); return; }
+        List<JSONObject> away=new ArrayList<>(); JSONObject here=null;
+        for(JSONObject window:windows) if(window.optBoolean("running")&&!window.optBoolean("launcher")&&!window.optBoolean("home")){
+            int display=window.optInt("displayId",-1); if(display==screen){ if(here==null) here=window; } else if(screenOrder.contains(display)) away.add(window);
+        }
+        if(!away.isEmpty()){ confirmMove(()->moveWindows(away,Collections.nCopies(away.size(),screen),true)); return; }
+        JSONObject task=here!=null?here:windows.get(0); busy=true;
+        app.request("Open dock app",5000,()->new JSONObject(backend.openTaskOn(task.optInt("id"),task.optString("package"),screen)),result->{
+            busy=false; if(isDestroyed()||isFinishing()) return;
+            if(!result.has("error")) finish(); else launchFresh(pkg,screen);
+        });
     }
     private void launchFavoriteFresh(String pkg){
         // Updates can invalidate a recent task's ID or launch activity. Never reuse its component here.
@@ -555,11 +573,11 @@ public class SwitcherActivity extends Activity {
         ScreenSections.Arrangement arrangement=sections.arrangement; boolean vertical=arrangement!=ScreenSections.Arrangement.COLUMNS,towardTop=target==screenOrder.get(0);
         int slop=android.view.ViewConfiguration.get(this).getScaledTouchSlop();
         card.setOnTouchListener(new View.OnTouchListener(){
-            float startX,startY; boolean dragging,scrolls;
-            float threshold(View v){ return Math.max(dp(48),(vertical?v.getHeight():v.getWidth())*.3f); }
+            float startX,startY; boolean dragging,scrolls,armed;
+            float threshold(View v){ return Math.max(dp(40),(vertical?v.getHeight():v.getWidth())*.2f); }
             @Override public boolean onTouch(View v,MotionEvent e){
                 int action=e.getActionMasked(); float dx=e.getRawX()-startX,dy=e.getRawY()-startY;
-                if(action==MotionEvent.ACTION_DOWN){ startX=e.getRawX(); startY=e.getRawY(); dragging=false; scrolls=vertical&&appScroll!=null&&(appScroll.canScrollVertically(1)||appScroll.canScrollVertically(-1)); return false; }
+                if(action==MotionEvent.ACTION_DOWN){ startX=e.getRawX(); startY=e.getRawY(); dragging=false; armed=false; scrolls=vertical&&appScroll!=null&&(appScroll.canScrollVertically(1)||appScroll.canScrollVertically(-1)); return false; }
                 if(action==MotionEvent.ACTION_MOVE){
                     float along=vertical?dy:dx,across=vertical?dx:dy;
                     if(!dragging){
@@ -569,7 +587,10 @@ public class SwitcherActivity extends Activity {
                     }
                     float toward=ScreenSections.swipeToward(arrangement,towardTop,dx,dy),shown=toward>0?along:along*.25f;
                     if(vertical) v.setTranslationY(shown); else v.setTranslationX(shown);
-                    v.setAlpha(1-Math.min(.4f,Math.max(0,toward)/threshold(v)*.4f)); return true;
+                    v.setAlpha(1-Math.min(.4f,Math.max(0,toward)/threshold(v)*.4f));
+                    // A tick once releasing will move the app.
+                    if(!armed&&toward>=threshold(v)){ armed=true; v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } else if(armed&&toward<threshold(v)) armed=false;
+                    return true;
                 }
                 if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
                     if(!dragging) return false; dragging=false;
@@ -751,7 +772,9 @@ public class SwitcherActivity extends Activity {
             button(formInfo,"Button mapping",()->show(Page.MAPPING)); button(formInfo,"Configure shortcuts",()->show(Page.SHORTCUTS));
             smallNote(formInfo,"Service: "+(shortcutServiceEnabled()?"enabled":"access required"));
             smallNote(formInfo,"Choose letter or PlayStation labels, calibrate Confirm or remap individual deck actions.");
-            if(DisplayResolver.dualScreen(this)){ toggle(formInfo,"Swipe apps to move screens",prefs().getBoolean("swipeMove",true),()->{prefs().edit().putBoolean("swipeMove",!prefs().getBoolean("swipeMove",true)).apply();show(Page.SETTINGS);}); smallNote(formInfo,"Drag an app card toward the other screen's section to move it there."); }
+            if(DisplayResolver.dualScreen(this)){ TextView gestures=text(formInfo,"Gestures",15,false); gestures.setTypeface(null,Typeface.BOLD); gestures.setPadding(0,dp(12),0,0);
+                toggle(formInfo,"Swipe apps to move screens",prefs().getBoolean("swipeMove",true),()->{prefs().edit().putBoolean("swipeMove",!prefs().getBoolean("swipeMove",true)).apply();show(Page.SETTINGS);}); smallNote(formInfo,"Drag a card toward the other screen.");
+                toggle(formInfo,"Swipe Dock apps to pick a screen",prefs().getBoolean("dockSwipe",true),()->{prefs().edit().putBoolean("dockSwipe",!prefs().getBoolean("dockSwipe",true)).apply();show(Page.SETTINGS);}); smallNote(formInfo,"Up opens on the top screen, down on the bottom."); }
         } else if(settingsCategory==2){
             LinearLayout themes=row(formInfo);for(String value:new String[]{"light","dark","oled","auto"}){Button option=button(themes,value.equals("auto")?"Auto":value.equals("oled")?"OLED":value.equals("light")?"Light":"Dark",()->{prefs().edit().putString("theme",value).apply();show(Page.SETTINGS);});option.setSelected(value.equals(prefs().getString("theme","dark")));option.setCompoundDrawables(null,null,null,null);option.setTextSize(12);option.setPadding(dp(16),dp(4),dp(16),dp(4));option.setMinHeight(dp(40));option.setMinimumHeight(dp(40));option.getLayoutParams().height=dp(40);((LinearLayout.LayoutParams)option.getLayoutParams()).topMargin=0;((LinearLayout.LayoutParams)option.getLayoutParams()).bottomMargin=0;}
             accentColors(formInfo);iconLookControls(formInfo,false);

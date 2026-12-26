@@ -83,6 +83,16 @@ public class SwitcherActivityTest {
         var launched=Shadows.shadowOf(activity).getNextStartedActivity();assertNotNull(launched);
         assertEquals("test.game7.Main",launched.getComponent().getClassName());assertEquals(7,backend.opened);assertTrue(activity.isFinishing());end(controller);
     }
+    @Test public void dockSwipeReopensTheRecentTaskOnTheChosenScreen() throws Exception {
+        var controller=start();var activity=controller.get();installLauncher("test.game7","Game");
+        invoke(activity,"launchFavoriteOn",new Class[]{String.class,int.class},"test.game7",0);drain();
+        assertEquals(7,backend.opened);assertTrue(activity.isFinishing());assertNull(Shadows.shadowOf(activity).getNextStartedActivity());end(controller);
+    }
+    @Test public void dockSwipeLaunchesFreshWhenTheRecentTaskFails() throws Exception {
+        var controller=start();var activity=controller.get();installLauncher("test.game7","Game");backend.failOpen=true;
+        invoke(activity,"launchFavoriteOn",new Class[]{String.class,int.class},"test.game7",0);drain();
+        var launched=Shadows.shadowOf(activity).getNextStartedActivity();assertNotNull(launched);assertEquals("test.game7.Main",launched.getComponent().getClassName());assertTrue(activity.isFinishing());end(controller);
+    }
     @Test public void workingDockRecentTaskDoesNotLaunchAnotherActivity() throws Exception {
         var controller=start();var activity=controller.get();installLauncher("test.game7","Game");
         invoke(activity,"launchFavorite",new Class[]{String.class},"test.game7");drain();
