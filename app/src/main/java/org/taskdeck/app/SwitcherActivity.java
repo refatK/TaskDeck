@@ -597,20 +597,22 @@ public class SwitcherActivity extends Activity {
         ScreenSections.Arrangement arrangement=sections.split?sections.arrangement:"list".equals(viewMode())?ScreenSections.Arrangement.COLUMNS:ScreenSections.Arrangement.STACKED; boolean vertical=arrangement!=ScreenSections.Arrangement.COLUMNS,towardTop=target==screenOrder.get(0);
         int slop=android.view.ViewConfiguration.get(this).getScaledTouchSlop();
         card.setOnTouchListener(new View.OnTouchListener(){
-            float startX,startY; boolean dragging,scrolls,armed;
-            float threshold(View v){ return Math.max(dp(40),(vertical?v.getHeight():v.getWidth())*.2f); }
+            // Axis per gesture. Fit all and Grid: while they scroll vertically, sideways only (left = top, as in List); otherwise either, by the first direction dragged. List stays sideways, Cards (rows scroll sideways) up/down.
+            float startX,startY; boolean dragging,armed,upDown,either; ScreenSections.Arrangement axis=arrangement;
+            float threshold(View v){ return Math.max(dp(40),(upDown?v.getHeight():v.getWidth())*.2f); }
             @Override public boolean onTouch(View v,MotionEvent e){
                 int action=e.getActionMasked(); float dx=e.getRawX()-startX,dy=e.getRawY()-startY;
-                if(action==MotionEvent.ACTION_DOWN){ recordCardDown(v,e); startX=e.getRawX(); startY=e.getRawY(); dragging=false; armed=false; scrolls=vertical&&appScroll!=null&&(appScroll.canScrollVertically(1)||appScroll.canScrollVertically(-1)); return false; }
+                if(action==MotionEvent.ACTION_DOWN){ recordCardDown(v,e); startX=e.getRawX(); startY=e.getRawY(); dragging=false; armed=false; boolean scrolls=vertical&&appScroll!=null&&(appScroll.canScrollVertically(1)||appScroll.canScrollVertically(-1)),cardRows="cards".equals(viewMode()); either=vertical&&!cardRows&&!scrolls; upDown=vertical&&(cardRows||!scrolls); axis=upDown?arrangement:ScreenSections.Arrangement.COLUMNS; return false; }
                 if(action==MotionEvent.ACTION_MOVE){
-                    float along=vertical?dy:dx,across=vertical?dx:dy;
+                    if(!dragging&&either){ upDown=Math.abs(dy)>=Math.abs(dx); axis=upDown?arrangement:ScreenSections.Arrangement.COLUMNS; }
+                    float along=upDown?dy:dx,across=upDown?dx:dy;
                     if(!dragging){
-                        if(scrolls||Math.abs(along)<slop||Math.abs(along)<Math.abs(across)) return false;
+                        if(Math.abs(along)<slop||Math.abs(along)<Math.abs(across)) return false;
                         // Take the gesture: stop parents scrolling, and cancel the card's press and long-press.
                         dragging=true; v.getParent().requestDisallowInterceptTouchEvent(true); MotionEvent cancel=MotionEvent.obtain(e); cancel.setAction(MotionEvent.ACTION_CANCEL); v.onTouchEvent(cancel); cancel.recycle(); v.setTranslationZ(dp(8));
                     }
-                    float toward=ScreenSections.swipeToward(arrangement,towardTop,dx,dy),shown=toward>0?along:along*.25f;
-                    if(vertical) v.setTranslationY(shown); else v.setTranslationX(shown);
+                    float toward=ScreenSections.swipeToward(axis,towardTop,dx,dy),shown=toward>0?along:along*.25f;
+                    if(upDown) v.setTranslationY(shown); else v.setTranslationX(shown);
                     v.setAlpha(1-Math.min(.4f,Math.max(0,toward)/threshold(v)*.4f));
                     // A tick once releasing will move the app.
                     if(!armed&&toward>=threshold(v)){ armed=true; v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } else if(armed&&toward<threshold(v)) armed=false;
@@ -618,7 +620,7 @@ public class SwitcherActivity extends Activity {
                 }
                 if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
                     if(!dragging) return false; dragging=false;
-                    boolean move=action==MotionEvent.ACTION_UP&&ScreenSections.swipeToward(arrangement,towardTop,dx,dy)>=threshold(v);
+                    boolean move=action==MotionEvent.ACTION_UP&&ScreenSections.swipeToward(axis,towardTop,dx,dy)>=threshold(v);
                     v.animate().translationX(0).translationY(0).translationZ(0).alpha(1).setDuration(150).start();
                     if(move){ dockZone=false; toolZone=false; selection.select(task.optInt("id")); markSelection(); confirmMove(()->moveTask(task,target)); }
                     return true;
@@ -823,7 +825,7 @@ public class SwitcherActivity extends Activity {
             if(DisplayResolver.externalConnected(this)){toggle(formInfo,"Use external display as second screen",prefs().getBoolean(DisplayResolver.EXTERNAL,false),()->{boolean external=!prefs().getBoolean(DisplayResolver.EXTERNAL,false);prefs().edit().putBoolean(DisplayResolver.EXTERNAL,external).apply();rebuildTasks();show(Page.SETTINGS);if(!external&&!DisplayResolver.screens(this).contains(DisplayResolver.current(this)))leaveExternalDisplay();});smallNote(formInfo,"Off: a connected monitor or TV is left alone. On: it counts as a second screen, for example a dual-screen add-on.");}
             if(DisplayResolver.dualScreen(this)){screenChoice("Top screen",DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN,new String[]{DisplayResolver.MAIN,DisplayResolver.SECONDARY},new String[]{"Main display","Secondary display"});screenChoice("Open TaskDeck on",DisplayResolver.LAUNCH_SCREEN,DisplayResolver.BOTTOM,new String[]{DisplayResolver.TOP,DisplayResolver.BOTTOM,DisplayResolver.LAST},new String[]{"Top screen","Bottom screen","Last used"});
                 if(Build.VERSION.SDK_INT>=35)smallNote(formInfo,"If a dual-screen app covers TaskDeck, it will suspend the app to display properly.");}
-            if(DisplayResolver.dualScreen(this)){toggle(formInfo,"Swipe apps to move screens",prefs().getBoolean("swipeMove",true),()->{prefs().edit().putBoolean("swipeMove",!prefs().getBoolean("swipeMove",true)).apply();show(Page.SETTINGS);});smallNote(formInfo,"Drag a card toward the other screen.");}stayOpenToggles();closeVibration(formInfo);
+            if(DisplayResolver.dualScreen(this)){toggle(formInfo,"Swipe apps to move screens",prefs().getBoolean("swipeMove",true),()->{prefs().edit().putBoolean("swipeMove",!prefs().getBoolean("swipeMove",true)).apply();show(Page.SETTINGS);});smallNote(formInfo,"Up/down in Cards, left/right in List (left is top). Fit all and Grid allow both.");}stayOpenToggles();closeVibration(formInfo);
         } else if(settingsCategory==4){
             button(formInfo,"Add apps to Dock",this::showPicker); button(formInfo,"Dock / Background",()->show(Page.DOCKSTYLE)); button(formInfo,"Icons",()->show(Page.DOCKLOOK)); button(formInfo,"Dock behavior",()->show(Page.DOCKBEHAVIOR));
             smallNote(formInfo,QuickAccess.read(prefs()).size()+" saved / "+QuickAccess.limit(prefs())+" max · use Add apps to Dock to remove or trim extras.");
