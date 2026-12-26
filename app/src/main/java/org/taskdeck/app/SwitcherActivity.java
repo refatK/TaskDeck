@@ -18,7 +18,7 @@ import java.util.*;
 public class SwitcherActivity extends Activity {
     enum Page { APPS, SETUP, CONNECT, CHORD, CONFIRM, SHORTCUTS, RESULTS, WINDOWS, SETTINGS, MEMORY, COMPLETE, MAPPING, BIND, DOCKSTYLE, DOCKLOOK, DOCKBEHAVIOR, PICKER, PAGING, ACCENT, BACKUP }
     private static final int DECK_GAP=8;
-    private List<Integer> screenList=Collections.emptyList(),screenOrder=Collections.emptyList(); private int mainDisplay; private ScreenSections sections; private LinearLayout[] splitRows;
+    private List<Integer> screenList=Collections.emptyList(),screenOrder=Collections.emptyList(); private Set<String> screenCurrent=Collections.emptySet(); private int mainDisplay; private ScreenSections sections; private LinearLayout[] splitRows;
     private TaskDeckApp app;
     private Page page;
     private DeckTheme theme;
@@ -249,7 +249,8 @@ public class SwitcherActivity extends Activity {
     private void roundSettings(Button button){
         StateListDrawable states=new StateListDrawable(); for(int state:new int[]{android.R.attr.state_activated,android.R.attr.state_focused,android.R.attr.state_pressed,0}){ GradientDrawable shape=new GradientDrawable(); shape.setShape(GradientDrawable.OVAL); shape.setColor(state==0?theme.raised:theme.selected); if(state!=0) shape.setStroke(dp(2),theme.accent); states.addState(state==0?new int[]{}:new int[]{state},shape); } button.setBackground(states); button.setPadding(dp(9),0,dp(9),0);
     }
-    private boolean isCurrent(String pkg){ return entryTask!=null&&pkg.equals(entryTask.optString("package"))&&rawTasks.stream().anyMatch(t->pkg.equals(t.optString("package"))); }
+    /** With two screens, the current app is the front app on each screen, kept up to date as apps move; otherwise the app TaskDeck was opened from. */
+    private boolean isCurrent(String pkg){ if(screenOrder.size()>1) return screenCurrent.contains(pkg); return entryTask!=null&&pkg.equals(entryTask.optString("package"))&&rawTasks.stream().anyMatch(t->pkg.equals(t.optString("package"))); }
     private String launchLabel(String pkg){ try { return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg,0)).toString(); } catch(Exception unavailable){ return pkg; } }
     private boolean processReported(String pkg){ for(List<JSONObject> rows:Arrays.asList(rawTasks,backgroundApps)) for(JSONObject task:rows) if(pkg.equals(task.optString("package"))&&Set.of("sampled","shared","partial").contains(task.optString("memoryState"))) return true; return false; }
     private void createDock(){
@@ -918,7 +919,7 @@ public class SwitcherActivity extends Activity {
     private void rebuildTasks(){
         List<JSONObject> visible=TaskOrder.arrange(rawTasks,"recent",this::locked);
         tasks.clear(); tasks.addAll(TaskOrder.arrange(TaskGroups.group(visible,prefs().getBoolean("groupApps",true)),prefs().getString("sort","recent"),this::locked));
-        screenList=DisplayResolver.screens(this); screenOrder=DisplayResolver.order(screenList,prefs().getString(DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN)); mainDisplay=screenList.isEmpty()?0:screenList.get(0);
+        screenList=DisplayResolver.screens(this); screenOrder=DisplayResolver.order(screenList,prefs().getString(DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN)); screenCurrent=screenOrder.size()>1?ScreenSections.currentPackages(rawTasks,screenOrder):Collections.emptySet(); mainDisplay=screenList.isEmpty()?0:screenList.get(0);
         if(screenList.size()>1){ List<JSONObject> bySection=ScreenSections.arrange(tasks,screenOrder,mainDisplay); tasks.clear(); tasks.addAll(bySection); }
         List<Integer> ids=new ArrayList<>(); for(JSONObject task:tasks) ids.add(task.optInt("id")); selection.update(ids);
         if(resetSelection){ selection.first(); toolZone=tasks.isEmpty(); toolIndex=0; resetSelection=false; }
@@ -1008,9 +1009,11 @@ public class SwitcherActivity extends Activity {
     }
     private void closeOthers(){
         if(busy){if(refreshingTasks)pendingBulk=2;return;}
-        if(entryTask==null && !tasks.isEmpty()){ feedback="Previous app could not be identified. Reopen TaskDeck from that app."; updateStatus(); return; }
-        String keep=entryTask==null?"":entryTask.optString("package"); List<JSONObject> eligible=new ArrayList<>();
-        for(JSONObject task:tasks) if(closable(task)&&!keep.equals(task.optString("package"))) eligible.addAll(TaskGroups.expand(task));
+        // With two screens, keep the current app on each screen.
+        boolean dual=screenOrder.size()>1; Set<String> keep=dual?screenCurrent:entryTask==null?Collections.emptySet():Collections.singleton(entryTask.optString("package"));
+        if((dual?keep.isEmpty():entryTask==null) && !tasks.isEmpty()){ feedback="Previous app could not be identified. Reopen TaskDeck from that app."; updateStatus(); return; }
+        List<JSONObject> eligible=new ArrayList<>();
+        for(JSONObject task:tasks) if(closable(task)&&!keep.contains(task.optString("package"))) eligible.addAll(TaskGroups.expand(task));
         remove(eligible,prefs().getBoolean("exitAfterBulk",true)?2:0);
     }
     private void viewMenu(){

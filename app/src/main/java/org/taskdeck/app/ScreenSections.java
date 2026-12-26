@@ -63,14 +63,25 @@ final class ScreenSections {
         float along=arrangement==Arrangement.COLUMNS?dx:dy;
         return towardTop?-along:along;
     }
-    /** Front app of a screen: its frontmost task by layer (TaskDeck itself is never listed), else the most recent running one; none when a launcher is in front there. */
-    static JSONObject front(List<JSONObject> tasks,int display){
+    /** Current app of a screen: its frontmost running task by layer (TaskDeck itself is never listed), else the most recent running one. Launchers count, as upstream marks HOME current. */
+    static JSONObject current(List<JSONObject> tasks,int display){
         JSONObject front=null;
         for(JSONObject task:tasks){
             if(!task.optBoolean("running") || task.optInt("displayId",-1)!=display) continue;
             int layer=task.optInt("layer",-1);
             if(front==null || layer>=0 && (front.optInt("layer",-1)<0 || layer<front.optInt("layer",-1))) front=task;
         }
+        return front;
+    }
+    /** Packages of the current app on each of the given screens. */
+    static Set<String> currentPackages(List<JSONObject> tasks,List<Integer> order){
+        Set<String> result=new HashSet<>();
+        for(int display:order){ JSONObject task=current(tasks,display); if(task!=null) result.add(task.optString("package")); }
+        return result;
+    }
+    /** Front app of a screen for Swap: its current app, or none when a launcher is in front there. */
+    static JSONObject front(List<JSONObject> tasks,int display){
+        JSONObject front=current(tasks,display);
         return front==null || front.optBoolean("launcher") || front.optBoolean("home")?null:front;
     }
     /** Stable: top section first, keeping the user's sort order inside each section. */

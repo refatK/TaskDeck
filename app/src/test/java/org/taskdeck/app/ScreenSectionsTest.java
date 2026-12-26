@@ -48,6 +48,15 @@ public class ScreenSectionsTest {
         assertEquals(90f,ScreenSections.swipeToward(ScreenSections.Arrangement.COLUMNS,true,-90,300),0f);
         assertEquals(90f,ScreenSections.swipeToward(ScreenSections.Arrangement.COLUMNS,false,90,-300),0f);
     }
+    @Test public void eachScreenHasItsOwnCurrentApp() throws Exception {
+        List<JSONObject> layered=List.of(task("Notes",2).put("layer",3),task("Game",0).put("layer",1),task("Older",0).put("layer",2),task("Files",2).put("layer",0),task("Stopped",-1));
+        assertEquals("Game",ScreenSections.current(layered,0).optString("label")); assertEquals("Files",ScreenSections.current(layered,2).optString("label"));
+        assertEquals(Set.of("pkg.Game","pkg.Files"),ScreenSections.currentPackages(layered,MAIN_TOP));
+        // Unlike Swap, a launcher in front is the current app, as upstream marks HOME current.
+        List<JSONObject> home=List.of(task("Cocoon",0).put("home",true).put("layer",0),task("Game",0).put("layer",1));
+        assertEquals("Cocoon",ScreenSections.current(home,0).optString("label")); assertNull(ScreenSections.front(home,0));
+        assertNull(ScreenSections.current(layered,9)); assertEquals(Set.of("pkg.Game"),ScreenSections.currentPackages(List.of(task("Game",0)),MAIN_TOP));
+    }
     @Test public void swapUsesTheMostRecentRunningAppOnEachScreen() throws Exception {
         List<JSONObject> recents=List.of(task("Stopped",-1),task("Game",0),task("Home",2).put("home",true),task("Notes",2),task("Older",0));
         assertEquals("Game",ScreenSections.front(recents,0).optString("label"));
