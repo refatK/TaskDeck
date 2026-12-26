@@ -986,6 +986,7 @@ public class SwitcherActivity extends Activity {
         tasks.clear(); tasks.addAll(TaskOrder.arrange(TaskGroups.group(visible,prefs().getBoolean("groupApps",true)),prefs().getString("sort","recent"),this::locked));
         screenList=DisplayResolver.screens(this); screenOrder=DisplayResolver.order(screenList,prefs().getString(DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN)); screenCurrent=screenOrder.size()>1?ScreenSections.currentPackages(rawTasks,screenOrder):Collections.emptySet(); mainDisplay=screenList.isEmpty()?0:screenList.get(0);
         if(screenList.size()>1&&splitScreens()){ List<JSONObject> bySection=ScreenSections.arrange(tasks,screenOrder,mainDisplay); tasks.clear(); tasks.addAll(bySection); }
+        else if(screenList.size()>1&&prefs().getBoolean("sortByScreen",false)){ List<JSONObject> grouped=ScreenSections.byScreen(tasks,screenOrder); tasks.clear(); tasks.addAll(grouped); }
         List<Integer> ids=new ArrayList<>(); for(JSONObject task:tasks) ids.add(task.optInt("id")); selection.update(ids);
         if(resetSelection){ selection.first(); toolZone=tasks.isEmpty(); toolIndex=0; resetSelection=false; }
         if(page==Page.APPS){ renderCards(); renderDock(); } updateStatus(); updateOperationInfo();
@@ -1140,8 +1141,12 @@ public class SwitcherActivity extends Activity {
             }
             @Override public boolean dispatchTouchEvent(MotionEvent event){ if(event.getActionMasked()==0) setInputMode(false); return super.dispatchTouchEvent(event); }
         };
-        panel.setOrientation(LinearLayout.VERTICAL); panel.setPadding(dp(20),dp(16),dp(20),dp(16)); panel.setBackground(rounded(theme.surface)); text(panel,"Sort apps",21,false);
+        panel.setOrientation(LinearLayout.VERTICAL); panel.setPadding(dp(20),dp(16),dp(20),dp(16)); panel.setBackground(rounded(theme.surface));
         int previous=controls.size(); Button first=null;
+        // Unsplit dual-screen layouts can group apps by screen (both, top, bottom) with the sort below inside each group; right-aligned like Split by screen.
+        LinearLayout heading=new LinearLayout(this); heading.setGravity(Gravity.CENTER_VERTICAL); panel.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+        TextView title=text(heading,"Sort apps",21,false); title.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        if(screenList.size()>1&&!splitScreens()){ boolean on=prefs().getBoolean("sortByScreen",false); Button group=button(heading,"Group by screen · "+(on?"On":"Off"),()->{ prefs().edit().putBoolean("sortByScreen",!prefs().getBoolean("sortByScreen",false)).apply(); protectionPopup.dismiss(); reorder(); }); group.setSelected(on); group.setTextSize(12); group.setContentDescription("Group by screen, "+(on?"on":"off")); ((LinearLayout.LayoutParams)group.getLayoutParams()).leftMargin=dp(12); options.add(group); }
         for(String mode:new String[]{"recent","ram","alphabetical"}){
             Button option=button(panel,mode.equals("recent")?"Recent":mode.equals("ram")?"RAM size":"Alphabetical",()->{
                 prefs().edit().putString("sort",mode).apply(); protectionPopup.dismiss(); updateSortCaption();reorder();

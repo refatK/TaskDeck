@@ -100,6 +100,17 @@ final class ScreenSections {
         for(int display:order) for(JSONObject task:tasks) if(section(task,order,main)==display) result.add(task);
         return result;
     }
+    /** Unsplit "Group by screen": apps on both screens, then the top screen, then the bottom, then unknown; stable, so the chosen sort orders each group. Stopped apps use their remembered screen. */
+    static List<JSONObject> byScreen(List<JSONObject> tasks,List<Integer> order){
+        if(order.size()<2) return new ArrayList<>(tasks);
+        List<JSONObject> result=new ArrayList<>(tasks);
+        result.sort((a,b)->Integer.compare(screenRank(a,order),screenRank(b,order)));
+        return result;
+    }
+    private static int screenRank(JSONObject task,List<Integer> order){
+        Set<Integer> known=displays(task); boolean top=known.contains(order.get(0)),bottom=known.contains(order.get(1));
+        return top&&bottom?0:top?1:bottom?2:3;
+    }
     static int sectionCount(List<JSONObject> tasks,List<Integer> order,int main){
         Set<Integer> keys=new HashSet<>(); for(JSONObject task:tasks) keys.add(section(task,order,main)); return keys.size();
     }

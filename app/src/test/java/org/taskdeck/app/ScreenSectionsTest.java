@@ -36,6 +36,12 @@ public class ScreenSectionsTest {
         assertEquals(ScreenGlyph.TOP|ScreenGlyph.BOTTOM,ScreenSections.position(group("Cocoon",0,2),MAIN_TOP)); assertEquals(ScreenGlyph.TOP,ScreenSections.position(task("Notes",2),MAIN_BOTTOM));
         assertEquals(0,ScreenSections.position(task("Settings",-1).put("lastDisplayId",2),MAIN_TOP)); assertEquals(0,ScreenSections.position(task("Virtual",9),MAIN_TOP)); assertEquals(0,ScreenSections.position(task("Game",0),List.of(0)));
     }
+    @Test public void groupByScreenPutsBothThenTopThenBottomKeepingTheSortInside() throws Exception {
+        List<JSONObject> sorted=List.of(task("Files",2),task("Game",0),group("Cocoon",0,2),task("Virtual",9),task("LocalSend",-1).put("lastDisplayId",2),task("Firefox",0),task("Notes",2));
+        assertEquals(List.of("Cocoon","Game","Firefox","Files","LocalSend","Notes","Virtual"),labels(ScreenSections.byScreen(sorted,MAIN_TOP)));
+        assertEquals(List.of("Cocoon","Files","LocalSend","Notes","Game","Firefox","Virtual"),labels(ScreenSections.byScreen(sorted,MAIN_BOTTOM)));
+        assertEquals(labels(sorted),labels(ScreenSections.byScreen(sorted,List.of(0))));
+    }
     @Test public void stoppedAppsAreListedUnderTheScreenTheyWereLastOn() throws Exception {
         JSONObject localSend=task("LocalSend",-1).put("lastDisplayId",2),unknown=task("Settings",-1);
         assertEquals(2,ScreenSections.section(localSend,MAIN_TOP,0)); assertEquals(0,ScreenSections.section(unknown,MAIN_TOP,0));

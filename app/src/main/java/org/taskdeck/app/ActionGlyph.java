@@ -11,7 +11,7 @@ public final class ActionGlyph extends Drawable {
     public static String kind(String label){
         String s=label.toLowerCase(Locale.ROOT);
         if(s.equals("search")) return "search";
-        if(s.startsWith("split by screen")) return "split";
+        if(s.startsWith("split by screen")||s.startsWith("group by screen")) return "split";
         if(s.startsWith("unlock")) return "unlock";
         if(s.startsWith("clear")) return "all";
         if(s.contains("calibrate confirm")||s.startsWith("record")||s.equals("configure shortcuts")) return "record";
