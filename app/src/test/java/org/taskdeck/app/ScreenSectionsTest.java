@@ -24,6 +24,18 @@ public class ScreenSectionsTest {
         assertEquals("Other display",ScreenSections.tag(task("Virtual",9),MAIN_TOP));
         assertNull(ScreenSections.tag(task("Game",0),MAIN_TOP)); assertNull(ScreenSections.tag(group("Notes",2,2),MAIN_TOP));
     }
+    @Test public void unsplitLayoutsCanTagEachAppWithItsScreen() throws Exception {
+        assertEquals("Top screen",ScreenSections.tag(task("Game",0),MAIN_TOP,true)); assertEquals("Bottom screen",ScreenSections.tag(group("Notes",2,2),MAIN_TOP,true));
+        assertEquals("Bottom screen",ScreenSections.tag(task("Game",0),List.of(2,0),true)); assertEquals("Top screen",ScreenSections.tag(task("Notes",2),List.of(2,0),true));
+        // Other tags don't change, and positions are never added with a single screen.
+        assertEquals("Both screens",ScreenSections.tag(group("Cocoon",0,2),MAIN_TOP,true)); assertEquals("Not running",ScreenSections.tag(task("Settings",-1),MAIN_TOP,true));
+        assertEquals("Other display",ScreenSections.tag(task("Virtual",9),MAIN_TOP,true)); assertNull(ScreenSections.tag(task("Game",0),List.of(0),true));
+    }
+    @Test public void positionIsTheScreensARunningAppIsOn() throws Exception {
+        assertEquals(ScreenGlyph.TOP,ScreenSections.position(task("Game",0),MAIN_TOP)); assertEquals(ScreenGlyph.BOTTOM,ScreenSections.position(task("Notes",2),MAIN_TOP));
+        assertEquals(ScreenGlyph.TOP|ScreenGlyph.BOTTOM,ScreenSections.position(group("Cocoon",0,2),MAIN_TOP)); assertEquals(ScreenGlyph.TOP,ScreenSections.position(task("Notes",2),MAIN_BOTTOM));
+        assertEquals(0,ScreenSections.position(task("Settings",-1).put("lastDisplayId",2),MAIN_TOP)); assertEquals(0,ScreenSections.position(task("Virtual",9),MAIN_TOP)); assertEquals(0,ScreenSections.position(task("Game",0),List.of(0)));
+    }
     @Test public void stoppedAppsAreListedUnderTheScreenTheyWereLastOn() throws Exception {
         JSONObject localSend=task("LocalSend",-1).put("lastDisplayId",2),unknown=task("Settings",-1);
         assertEquals(2,ScreenSections.section(localSend,MAIN_TOP,0)); assertEquals(0,ScreenSections.section(unknown,MAIN_TOP,0));
@@ -37,7 +49,7 @@ public class ScreenSectionsTest {
         assertEquals(0,ScreenSections.moveTarget(group("Notes",2,2),MAIN_TOP)); assertEquals(2,ScreenSections.moveTarget(task("Game",0),MAIN_BOTTOM));
         assertEquals(-1,ScreenSections.moveTarget(group("Cocoon",0,2),MAIN_TOP)); assertEquals(-1,ScreenSections.moveTarget(task("Settings",-1),MAIN_TOP));
         assertEquals(-1,ScreenSections.moveTarget(task("LocalSend",-1).put("lastDisplayId",2),MAIN_TOP)); assertEquals(-1,ScreenSections.moveTarget(task("Virtual",9),MAIN_TOP));
-        assertEquals(-1,ScreenSections.moveTarget(task("Launcher",0).put("launcher",true),MAIN_TOP)); assertEquals(-1,ScreenSections.moveTarget(task("Game",0),List.of(0)));
+        assertEquals(-1,ScreenSections.moveTarget(task("Cocoon",0).put("launcher",true).put("home",true),MAIN_TOP)); /* Settings has a HOME activity (FallbackHome) but isn't the HOME app */ assertEquals(2,ScreenSections.moveTarget(task("Settings",0).put("launcher",true),MAIN_TOP)); assertEquals(-1,ScreenSections.moveTarget(task("Game",0),List.of(0)));
     }
     @Test public void swipingTowardTheOtherSectionMovesTheCard() {
         // Stacked sections and Cards rows: the top screen is above, so up moves to the top screen.
@@ -65,7 +77,7 @@ public class ScreenSectionsTest {
         // Recents order can lag behind what is in front; the per-screen layer wins when known.
         List<JSONObject> layered=List.of(task("Notes",0).put("layer",2),task("Home",0).put("home",true).put("layer",0),task("Game",2).put("layer",1),task("Older",2).put("layer",3));
         assertNull(ScreenSections.front(layered,0)); assertEquals("Game",ScreenSections.front(layered,2).optString("label"));
-        assertNull(ScreenSections.front(List.of(task("Home",2).put("launcher",true)),2));
+        assertNull(ScreenSections.front(List.of(task("Home",2).put("launcher",true).put("home",true)),2)); assertEquals("Settings",ScreenSections.front(List.of(task("Settings",2).put("launcher",true)),2).optString("label"));
     }
     @Test public void topSectionFollowsTheTopScreenSetting() throws Exception {
         List<JSONObject> sorted=List.of(task("Game",0),task("Obtainium",2),group("Cocoon",0,2));

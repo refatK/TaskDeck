@@ -45,16 +45,26 @@ final class ScreenSections {
         return known.size()==1?known.iterator().next():main;
     }
     /** Card tag, or null: a stopped app, or why a card sits in the main display's section without being only there. */
-    static String tag(JSONObject task,List<Integer> order){
+    static String tag(JSONObject task,List<Integer> order){ return tag(task,order,false); }
+    /** With {@code positions} (apps not split by screen, "Screen tags" on), an app on one screen is also tagged with that screen. */
+    static String tag(JSONObject task,List<Integer> order,boolean positions){
         if(!running(task)) return "Not running";
         Set<Integer> known=displays(task); known.retainAll(order);
         if(known.size()>1) return "Both screens";
-        if(!known.isEmpty()) return null;
+        if(!known.isEmpty()) return positions&&order.size()>1?(known.contains(order.get(0))?"Top screen":"Bottom screen"):null;
         return "Other display";
     }
-    /** Screen a card can move to: the other of {top, bottom} when every window is running on one of them; -1 otherwise (stopped, both screens, unknown display, launchers). */
+    /** Screens a running app is on, as ScreenGlyph TOP/BOTTOM bits of {top, bottom}; 0 when stopped or on neither. */
+    static int position(JSONObject task,List<Integer> order){
+        if(order.size()<2 || !running(task)) return 0;
+        Set<Integer> known=displays(task); return (known.contains(order.get(0))?ScreenGlyph.TOP:0)|(known.contains(order.get(1))?ScreenGlyph.BOTTOM:0);
+    }
+    /**
+     * Screen a card can move to: the other of {top, bottom} when every window is running on one of them; -1 otherwise (stopped, both screens,
+     * unknown display, the HOME app). Only the actual HOME app is excluded: "launcher" also covers apps with any HOME activity, such as Settings (FallbackHome).
+     */
     static int moveTarget(JSONObject task,List<Integer> order){
-        if(order.size()<2 || task.optBoolean("launcher") || task.optBoolean("home") || tag(task,order)!=null) return -1;
+        if(order.size()<2 || task.optBoolean("home") || tag(task,order)!=null) return -1;
         int here=section(task,order,order.get(0));
         return here==order.get(0)?order.get(1):order.get(0);
     }
@@ -79,10 +89,10 @@ final class ScreenSections {
         for(int display:order){ JSONObject task=current(tasks,display); if(task!=null) result.add(task.optString("package")); }
         return result;
     }
-    /** Front app of a screen for Swap: its current app, or none when a launcher is in front there. */
+    /** Front app of a screen for Swap: its current app, or none when the HOME app is in front there (see moveTarget about launchers). */
     static JSONObject front(List<JSONObject> tasks,int display){
         JSONObject front=current(tasks,display);
-        return front==null || front.optBoolean("launcher") || front.optBoolean("home")?null:front;
+        return front==null || front.optBoolean("home")?null:front;
     }
     /** Stable: top section first, keeping the user's sort order inside each section. */
     static List<JSONObject> arrange(List<JSONObject> tasks,List<Integer> order,int main){

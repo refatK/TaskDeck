@@ -522,7 +522,7 @@ public class SwitcherActivity extends Activity {
         cardRow=new LinearLayout(this); cardRow.setGravity(Gravity.CENTER_VERTICAL);
         int available=appContent.getWidth()>0?Math.round(appContent.getWidth()/getResources().getDisplayMetrics().density):getResources().getConfiguration().screenWidthDp-40-(landscape()&&sidebar.getVisibility()==View.VISIBLE?sidebarWidth():0);
         int height=appContent.getHeight()>0?Math.round(appContent.getHeight()/getResources().getDisplayMetrics().density):Math.max(120,getResources().getConfiguration().screenHeightDp-130);
-        boolean split=screenList.size()>1&&!tasks.isEmpty(); int headerSpace=split?(ScreenSections.sectionCount(tasks,screenOrder,mainDisplay)-1)*(1+DECK_GAP):0;
+        boolean split=screenList.size()>1&&!tasks.isEmpty()&&splitScreens(); int headerSpace=split?(ScreenSections.sectionCount(tasks,screenOrder,mainDisplay)-1)*(1+DECK_GAP):0;
         if(horizontal&&split){ sections=new ScreenSections(tasks,screenOrder,mainDisplay,1,true,ScreenSections.Arrangement.ROWS); gridColumns=1; splitRows=splitCardRows(); cardRow=splitRows[0]; }
         else if(horizontal){ sections=new ScreenSections(tasks,screenOrder,mainDisplay,1,split); rail=new HorizontalScrollView(this); rail.setHorizontalScrollBarEnabled(false); appContent.addView(rail,new FrameLayout.LayoutParams(-1,-1)); rail.addView(cardRow,new HorizontalScrollView.LayoutParams(-2,-1)); gridColumns=1; }
         else {
@@ -550,26 +550,34 @@ public class SwitcherActivity extends Activity {
             LinearLayout statuses=new LinearLayout(this);statuses.setGravity(Gravity.CENTER);statuses.setTag("taskStatusRow");LinearLayout.LayoutParams statusSize=new LinearLayout.LayoutParams(-1,dp(tiny?0:18));statusSize.bottomMargin=dp(tiny?0:6);stack.addView(statuses,statusSize);statuses.setVisibility(tiny?View.GONE:View.VISIBLE);
             if(isCurrent(task.optString("package"))){ TextView current=text(statuses,"Current",9,false); current.setTag("currentBadge"); current.setTextColor(successColor()); GradientDrawable chip=rounded(theme.surface); chip.setStroke(dp(1),successColor()); current.setBackground(chip); current.setGravity(Gravity.CENTER); current.setPadding(dp(6),dp(1),dp(6),dp(1)); LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,dp(18)); cp.gravity=Gravity.CENTER_HORIZONTAL; cp.bottomMargin=0; current.setLayoutParams(cp); current.setContentDescription("Current app: "+task.optString("label")+(locked(task)?", Protected":"")); }
             if(locked(task)){TextView lockBadge=text(statuses,tiny?"":"Protected",9,false);lockBadge.setTag("protectedBadge");Drawable lock=getDrawable(R.drawable.ic_lock).mutate();lock.setTint(theme.accent);lock.setBounds(0,0,dp(12),dp(12));lockBadge.setCompoundDrawables(lock,null,null,null);lockBadge.setCompoundDrawablePadding(dp(4));lockBadge.setGravity(Gravity.CENTER);lockBadge.setTextColor(theme.accent);GradientDrawable border=rounded(theme.surface);border.setStroke(dp(1),theme.accent);lockBadge.setBackground(border);lockBadge.setPadding(dp(6),dp(1),dp(6),dp(1));LinearLayout.LayoutParams badgeSize=new LinearLayout.LayoutParams(-2,dp(18));badgeSize.gravity=Gravity.CENTER_HORIZONTAL;badgeSize.leftMargin=dp(isCurrent(task.optString("package"))?6:0);lockBadge.setLayoutParams(badgeSize);}
-            String screenTag=sections.split?ScreenSections.tag(task,screenOrder):null;
-            if(screenTag!=null){TextView chip=text(statuses,screenTag,9,false);chip.setTag("screenTag");chip.setTextColor(theme.muted);GradientDrawable outline=rounded(theme.surface);outline.setStroke(dp(1),theme.muted);chip.setBackground(outline);chip.setGravity(Gravity.CENTER);chip.setPadding(dp(6),dp(1),dp(6),dp(1));LinearLayout.LayoutParams chipSize=new LinearLayout.LayoutParams(-2,dp(18));chipSize.gravity=Gravity.CENTER_HORIZONTAL;chipSize.leftMargin=statuses.getChildCount()>1?dp(6):0;chip.setLayoutParams(chipSize);}
+            // Screen position is a symbol beside the name: always for apps on both screens, and unsplit for every app (split, the sections show it).
+            // Chips stay for states (Not running, Other display). screenTag also feeds the card's spoken description.
+            String screenTag=screenOrder.size()>1?ScreenSections.tag(task,screenOrder,!sections.split):null; LinearLayout tagRow=statuses;
+            int where=screenOrder.size()>1?ScreenSections.position(task,screenOrder):0; boolean symbol=where==(ScreenGlyph.TOP|ScreenGlyph.BOTTOM)||where!=0&&!sections.split;
+            if(screenTag!=null&&!symbol){TextView chip=text(statuses,screenTag,9,false);chip.setTag("screenTag");chip.setTextColor(theme.muted);GradientDrawable outline=rounded(theme.surface);outline.setStroke(dp(1),theme.muted);chip.setBackground(outline);chip.setGravity(Gravity.CENTER);chip.setPadding(dp(6),dp(1),dp(6),dp(1));chip.setSingleLine(true);chip.setEllipsize(android.text.TextUtils.TruncateAt.END);LinearLayout.LayoutParams chipSize=new LinearLayout.LayoutParams(-2,dp(18));chipSize.gravity=Gravity.CENTER_HORIZONTAL;chipSize.leftMargin=statuses.getChildCount()>1?dp(6):0;chip.setLayoutParams(chipSize);
+                // A chip that doesn't fit beside Current/Protected (and the close tab) gets its own row instead of being squeezed.
+                if(!tiny&&statuses.getChildCount()>1){ int used=0; for(int i=0;i<statuses.getChildCount();i++){ View c=statuses.getChildAt(i); c.measure(View.MeasureSpec.UNSPECIFIED,View.MeasureSpec.UNSPECIFIED); used+=c.getMeasuredWidth()+(i>0?dp(6):0); }
+                    int room=width-dp(horizontal?24:16)-(prefs().getBoolean("cardClose",false)&&closable(task)?dp(CardCloseButton.width(false))*2:0);
+                    if(used>room){ statuses.removeView(chip); chipSize.leftMargin=0; tagRow=new LinearLayout(this); tagRow.setGravity(Gravity.CENTER); tagRow.setTag("screenTagRow"); LinearLayout.LayoutParams rowSize=new LinearLayout.LayoutParams(-1,dp(18)); rowSize.bottomMargin=dp(6); stack.addView(tagRow,stack.indexOfChild(statuses)+1,rowSize); tagRow.addView(chip,chipSize); } }}
             LinearLayout body=new LinearLayout(this); body.setOrientation(list?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL); body.setGravity(Gravity.CENTER); stack.addView(body,new LinearLayout.LayoutParams(-1,-2));
             ImageView icon=new ImageView(this); icon.setImageDrawable(new IconArtwork(appIcon(task.optString("package")),prefs().getString("taskIconLook","original"),false,theme.accent)); icon.setContentDescription(task.optString("label")); int room=horizontal?(splitRows!=null?(height-DECK_GAP*2-1)/2:height):Math.round(cellHeight/getResources().getDisplayMetrics().density);int iconSize=list?36:Math.round(Math.max(24,Math.min(144,Math.min(Math.round(width/getResources().getDisplayMetrics().density)*.56f,Math.min(room*.48f,room-88))))); if(tiny) icon.setVisibility(View.GONE); body.addView(icon,new LinearLayout.LayoutParams(dp(iconSize),dp(iconSize)));
             LinearLayout labels=body; if(list){ labels=new LinearLayout(this); labels.setOrientation(LinearLayout.VERTICAL); LinearLayout.LayoutParams labelSize=new LinearLayout.LayoutParams(0,-2,1); labelSize.leftMargin=dp(10); body.addView(labels,labelSize); }
             TextView name=text(labels,task.optString("label")+(task.optInt("windowCount",1)>1?" · "+task.optInt("windowCount")+" windows":""),Math.max(minLabel,micro?9:tiny?11:13),false); name.setGravity(list?Gravity.START:Gravity.CENTER); name.setMaxLines(1); name.setEllipsize(android.text.TextUtils.TruncateAt.END); name.setTypeface(null,Typeface.BOLD);
+            if(symbol){ /* Greyscale for the Black and White and Glass icon styles (Glass adds its highlight); accent otherwise */ String look=prefs().getString("taskIconLook","original"); Drawable glyph=new IconArtwork(new ScreenGlyph(where,theme.accent,theme.muted,getResources().getDisplayMetrics().density),"mono".equals(look)||"glass".equals(look)?look:"original",false,theme.accent); glyph.setBounds(0,0,dp(14),dp(16)); name.setCompoundDrawables(null,null,glyph,null); name.setCompoundDrawablePadding(dp(6)); LinearLayout.LayoutParams fitName=new LinearLayout.LayoutParams(-2,-2); fitName.gravity=list?Gravity.START:Gravity.CENTER_HORIZONTAL; name.setLayoutParams(fitName); }
             long kb=task.optLong("pssKb",-1); String state=task.optString("memoryState","unavailable");
             String ram=kb>=0?MemoryUnits.pss(kb)+" MB RAM"+(state.equals("shared")?" · shared":""):state.equals("loading")?"RAM loading…":state.equals("not-reported")?"No process in snapshot":"RAM unavailable";
-            TextView usage=text(labels,(tiny&&screenTag!=null?screenTag+" · ":"")+ram,horizontal?12:10,true); usage.setMaxLines(1); usage.setEllipsize(android.text.TextUtils.TruncateAt.END); if(micro) usage.setVisibility(View.GONE); usage.setGravity(list?Gravity.START:Gravity.CENTER);
+            TextView usage=text(labels,(tiny&&screenTag!=null&&!symbol?screenTag+" · ":"")+ram,horizontal?12:10,true); usage.setMaxLines(1); usage.setEllipsize(android.text.TextUtils.TruncateAt.END); if(micro) usage.setVisibility(View.GONE); usage.setGravity(list?Gravity.START:Gravity.CENTER);
             boolean locked=locked(task);
             TextView badge=text(labels,task.optBoolean("launcher")?(locked?"Launcher · protected":launcherIdle(task)?"Launcher · not running":"Launcher · unlocked"):locked?"Protected":failedPackage(task.optString("package"))?"Retry close":"Close",12,true); badge.setTextColor(locked?theme.muted:theme.accent); badge.setGravity(Gravity.CENTER);
             badge.setVisibility(View.GONE);badge.setTag("taskCloseHint");if(!locked){String closeBadge=ControllerBindings.badge(prefs(),"close");Drawable glyph=new ControllerBadge(closeBadge,theme.text);glyph.setBounds(0,0,dp(closeBadge.length()>1&&!ControllerBadge.symbol(closeBadge)?26:18),dp(18));badge.setCompoundDrawables(glyph,null,null,null);badge.setCompoundDrawablePadding(dp(4));badge.setContentDescription(closeBadge+": "+(failedPackage(task.optString("package"))?"Retry close":"Close app"));}
             if(!horizontal){ name.setPadding(0,0,0,0); usage.setPadding(0,0,0,0); badge.setPadding(0,0,0,0); badge.setVisibility(View.GONE); }
 
             // Fit all: the icon's 24dp minimum can push the RAM line out of a short card, so shrink the icon to the room left, or drop it below 16dp.
-            if(fit&&!tiny){ int over=dp(8+8+18+6+8+2+3)+icon.getLayoutParams().height+textHeight(name)+textHeight(usage)-cellHeight; if(over>0){ int fitted=icon.getLayoutParams().height-over; if(fitted<dp(16)) icon.setVisibility(View.GONE); else { icon.getLayoutParams().width=fitted; icon.getLayoutParams().height=fitted; } } }
+            if(fit&&!tiny){ int over=dp(8+8+18+6+8+2+3)+(tagRow!=statuses?dp(24):0)+icon.getLayoutParams().height+textHeight(name)+textHeight(usage)-cellHeight; if(over>0){ int fitted=icon.getLayoutParams().height-over; if(fitted<dp(16)) icon.setVisibility(View.GONE); else { icon.getLayoutParams().width=fitted; icon.getLayoutParams().height=fitted; } } }
             if(!tiny&&!list){name.setPadding(0,dp(8),0,dp(2));usage.setPadding(0,dp(3),0,0);stack.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{float roomAbove=Math.max(0,(card.getHeight()-stack.getHeight())/2f-card.getPaddingTop());stack.setTranslationY(-Math.min(dp(12),roomAbove));});}
 
             card.setContentDescription(task.optString("label")+(isCurrent(task.optString("package"))?", Current app":"")+(screenTag!=null?", "+screenTag:"")+(failedPackage(task.optString("package"))?", Close not confirmed; retry with "+ControllerBindings.badge(prefs(),"close"):""));
-            boolean closeButton=prefs().getBoolean("cardClose",false)&&closable(task); if(closeButton){ card.setForeground(new CardCloseButton(theme.text,theme.raised,getResources().getDisplayMetrics().density,tiny)); statuses.setPadding(0,0,dp(CardCloseButton.width(tiny)),0); }
+            boolean closeButton=prefs().getBoolean("cardClose",false)&&closable(task); if(closeButton){ card.setForeground(new CardCloseButton(theme.text,theme.raised,getResources().getDisplayMetrics().density,tiny)); int clear=dp(CardCloseButton.width(tiny)); statuses.setPadding(clear,0,clear,0); if(tagRow!=statuses) tagRow.setPadding(clear,0,clear,0); }
             card.setOnClickListener(v->{ dockZone=false; selection.select(task.optInt("id")); toolZone=false; markSelection(); if(closeButton&&CardCloseButton.hit(v.getWidth(),v.getHeight(),cardDownX,cardDownY,dp(44))) closeSelected(); else openSelected(); });
             card.setOnLongClickListener(v->{ dockZone=false; selection.select(task.optInt("id")); toolZone=false; markSelection(); protectSelected(); return true; });
             swipeToMove(card,task);
@@ -584,8 +592,9 @@ public class SwitcherActivity extends Activity {
     // The listener only takes drags; a tap returns false and reaches the card's own click listener, so performClick still runs.
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private void swipeToMove(View card,JSONObject task){
-        int target=sections!=null&&sections.split&&prefs().getBoolean("swipeMove",true)?ScreenSections.moveTarget(task,screenOrder):-1; if(target<0){ card.setOnTouchListener(this::recordCardDown); return; }
-        ScreenSections.Arrangement arrangement=sections.arrangement; boolean vertical=arrangement!=ScreenSections.Arrangement.COLUMNS,towardTop=target==screenOrder.get(0);
+        int target=sections!=null&&screenOrder.size()>1&&prefs().getBoolean("swipeMove",true)?ScreenSections.moveTarget(task,screenOrder):-1; if(target<0){ card.setOnTouchListener(this::recordCardDown); return; }
+        // Unsplit, List still swipes sideways (it scrolls vertically); the other layouts swipe up/down as when split.
+        ScreenSections.Arrangement arrangement=sections.split?sections.arrangement:"list".equals(viewMode())?ScreenSections.Arrangement.COLUMNS:ScreenSections.Arrangement.STACKED; boolean vertical=arrangement!=ScreenSections.Arrangement.COLUMNS,towardTop=target==screenOrder.get(0);
         int slop=android.view.ViewConfiguration.get(this).getScaledTouchSlop();
         card.setOnTouchListener(new View.OnTouchListener(){
             float startX,startY; boolean dragging,scrolls,armed;
@@ -916,6 +925,8 @@ public class SwitcherActivity extends Activity {
     }
     private long available(){ ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo(); getSystemService(ActivityManager.class).getMemoryInfo(info); return info.availMem; }
     private String sortCaption(){String sort=prefs().getString("sort","recent");return sort.equals("ram")?"RAM size":sort.equals("alphabetical")?"Alphabetical":"Recent";}
+    /** Dual-screen devices group apps by screen unless "Split by screen" is turned off in the App view menu. */
+    private boolean splitScreens(){ return prefs().getBoolean("splitScreens",true); }
     private String viewCaption(){String mode=viewMode();return mode.equals("cards")?"Cards":mode.equals("grid")?"Grid":mode.equals("list")?"List":"Fit all";}
     private void updateSortCaption(){for(Button tool:tools)if("sortDropdown".equals(tool.getTag())){tool.setText(sortCaption());tool.setContentDescription("Sort apps: "+sortCaption());}}
     private String viewMode(){ String mode=prefs().getString("view","fit"); return Set.of("fit","grid","list","cards").contains(mode)?mode:"fit"; }
@@ -974,7 +985,7 @@ public class SwitcherActivity extends Activity {
         List<JSONObject> visible=TaskOrder.arrange(rawTasks,"recent",this::locked);
         tasks.clear(); tasks.addAll(TaskOrder.arrange(TaskGroups.group(visible,prefs().getBoolean("groupApps",true)),prefs().getString("sort","recent"),this::locked));
         screenList=DisplayResolver.screens(this); screenOrder=DisplayResolver.order(screenList,prefs().getString(DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN)); screenCurrent=screenOrder.size()>1?ScreenSections.currentPackages(rawTasks,screenOrder):Collections.emptySet(); mainDisplay=screenList.isEmpty()?0:screenList.get(0);
-        if(screenList.size()>1){ List<JSONObject> bySection=ScreenSections.arrange(tasks,screenOrder,mainDisplay); tasks.clear(); tasks.addAll(bySection); }
+        if(screenList.size()>1&&splitScreens()){ List<JSONObject> bySection=ScreenSections.arrange(tasks,screenOrder,mainDisplay); tasks.clear(); tasks.addAll(bySection); }
         List<Integer> ids=new ArrayList<>(); for(JSONObject task:tasks) ids.add(task.optInt("id")); selection.update(ids);
         if(resetSelection){ selection.first(); toolZone=tasks.isEmpty(); toolIndex=0; resetSelection=false; }
         if(page==Page.APPS){ renderCards(); renderDock(); } updateStatus(); updateOperationInfo();
@@ -1090,8 +1101,12 @@ public class SwitcherActivity extends Activity {
             }
             @Override public boolean dispatchTouchEvent(MotionEvent event){ if(event.getActionMasked()==0) setInputMode(false); return super.dispatchTouchEvent(event); }
         };
-        panel.setOrientation(LinearLayout.VERTICAL); panel.setPadding(dp(20),dp(16),dp(20),dp(16)); panel.setBackground(rounded(theme.surface)); text(panel,"App view",21,false);
+        panel.setOrientation(LinearLayout.VERTICAL); panel.setPadding(dp(20),dp(16),dp(20),dp(16)); panel.setBackground(rounded(theme.surface));
         int previous=controls.size(); Button first=null;
+        // Title on the left; on dual-screen devices "Split by screen" sits right-aligned on the same line, first in controller order (Up from Cards).
+        LinearLayout heading=new LinearLayout(this); heading.setGravity(Gravity.CENTER_VERTICAL); panel.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+        TextView title=text(heading,"App view",21,false); title.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        if(screenList.size()>1){ boolean on=splitScreens(); Button split=button(heading,"Split by screen · "+(on?"On":"Off"),()->{ prefs().edit().putBoolean("splitScreens",!splitScreens()).apply(); protectionPopup.dismiss(); rebuildTasks(); show(Page.APPS); }); split.setSelected(on); split.setTextSize(12); split.setContentDescription("Split by screen, "+(on?"on":"off")); ((LinearLayout.LayoutParams)split.getLayoutParams()).leftMargin=dp(12); options.add(split); }
         for(String mode:new String[]{"cards","list","grid","fit"}){
             Button option=button(panel,mode.equals("cards")?"Cards":mode.equals("list")?"List":mode.equals("grid")?"Grid":"Fit all",()->{
                 prefs().edit().putString("view",mode).apply(); protectionPopup.dismiss(); show(Page.APPS);
