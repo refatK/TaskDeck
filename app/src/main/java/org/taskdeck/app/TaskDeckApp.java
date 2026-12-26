@@ -29,7 +29,7 @@ public class TaskDeckApp extends Application {
     private boolean binding,pendingPermissionRequest;
     private int connectionGeneration;
     private final Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(new ComponentName("org.taskdeck.app",TaskBackend.class.getName()))
-        .daemon(false).processNameSuffix("tasks").debuggable(false).version(12);
+        .daemon(false).processNameSuffix("tasks").debuggable(false).version(13);
     private int pendingRamCount;
     private long ramBefore;
     public volatile String lastMemoryMessage="";

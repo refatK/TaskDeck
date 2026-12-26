@@ -25,7 +25,7 @@ public class SwitcherActivityTest {
         @Override public void recoverBackend(String reason){ recoveries++; super.recoverBackend(reason); }
     }
     static class FakeBackend extends ITaskBackend.Stub {
-        final List<Integer> removed=new ArrayList<>(); final Set<String> protectedApps=new HashSet<>(),unlockedLaunchers=new HashSet<>(); final List<Boolean> launcherStops=new ArrayList<>(); boolean failOpen; int opened=-1,reads,directSwitches,taskCount=20,entryId=7; boolean extra,many,feedbackBeforeOpen,duplicates; int failId=-1,unverifiedId=-1,transientFailId=-1,lateSuccessId=-1,busyId=-1;boolean unknownRemove;final Map<Integer,Integer> closeAttempts=new HashMap<>();
+        final List<Integer> removed=new ArrayList<>(); final Set<String> protectedApps=new HashSet<>(),unlockedLaunchers=new HashSet<>(); final List<Boolean> launcherStops=new ArrayList<>(); boolean failOpen,notStarted; int opened=-1,reads,directSwitches,taskCount=20,entryId=7; boolean extra,many,feedbackBeforeOpen,duplicates; int failId=-1,unverifiedId=-1,transientFailId=-1,lateSuccessId=-1,busyId=-1;boolean unknownRemove;final Map<Integer,Integer> closeAttempts=new HashMap<>();
         java.util.concurrent.CountDownLatch memoryStarted,releaseMemory,tasksStarted,releaseTasks;
         public synchronized void setProtectedPackages(String[] names){ protectedApps.clear(); protectedApps.addAll(Arrays.asList(names)); }
         public synchronized void setUnlockedLaunchers(String[] names){ unlockedLaunchers.clear(); unlockedLaunchers.addAll(Arrays.asList(names)); }
@@ -53,7 +53,7 @@ public class SwitcherActivityTest {
         }
         public synchronized String openTaskOn(int id,String name,int display){ return openTask(id,name); }
         public synchronized String moveTask(int id,String name,int display){ return "{}"; }
-        public synchronized String openTask(int id,String name){ feedbackBeforeOpen=!((TaskDeckApp)RuntimeEnvironment.getApplication()).lastMemoryMessage.isEmpty(); opened=id; return failOpen?"{\"error\":\"Old task activity no longer exists\"}":"{}"; }
+        public synchronized String openTask(int id,String name){ feedbackBeforeOpen=!((TaskDeckApp)RuntimeEnvironment.getApplication()).lastMemoryMessage.isEmpty(); opened=id; return failOpen?"{\"error\":\"Old task activity no longer exists\"}":notStarted?"{\"error\":\"Android did not reopen this task.\",\"notStarted\":true}":"{}"; }
         public synchronized String removeTask(int id,String name){ int attempts=closeAttempts.merge(id,1,Integer::sum);if(unknownRemove)throw new IllegalStateException("Connection outcome unknown");if(id==busyId)return "{\"error\":\"Android was busy\"}";if(id==transientFailId&&attempts==1)return "{\"error\":\"Android was busy\"}";if(id==lateSuccessId){removed.add(id);return "{\"verified\":false}";} if(id==9||protectedApps.contains(name)||id==failId) return "{\"error\":\"Permission denied for test app\"}"; if(id==unverifiedId) return "{\"verified\":false,\"warning\":\"Still reported by Android\"}"; removed.add(id); return "{\"verified\":true}"; }
         public void destroy(){}
     }
@@ -76,6 +76,12 @@ public class SwitcherActivityTest {
         var launched=Shadows.shadowOf(activity).getNextStartedActivity();assertNotNull(launched);
         assertEquals("test.game7.Main",launched.getComponent().getClassName());assertEquals(7,backend.opened);assertTrue(activity.isFinishing());
         assertEquals(List.of("test.game7","test.game8"),QuickAccess.read(app.getSharedPreferences("settings",0)));end(controller);
+    }
+    @Test public void stoppedTaskAndroidWillNotRestoreOpensTheAppFresh() throws Exception {
+        var controller=start();var activity=controller.get();installLauncher("test.game7","Game");backend.notStarted=true;
+        invoke(activity,"openWindow",new Class[]{org.json.JSONObject.class},new org.json.JSONObject().put("id",7).put("package","test.game7"));drain();
+        var launched=Shadows.shadowOf(activity).getNextStartedActivity();assertNotNull(launched);
+        assertEquals("test.game7.Main",launched.getComponent().getClassName());assertEquals(7,backend.opened);assertTrue(activity.isFinishing());end(controller);
     }
     @Test public void workingDockRecentTaskDoesNotLaunchAnotherActivity() throws Exception {
         var controller=start();var activity=controller.get();installLauncher("test.game7","Game");

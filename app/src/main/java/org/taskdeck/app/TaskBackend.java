@@ -181,7 +181,7 @@ public class TaskBackend extends ITaskBackend.Stub {
                     .put("displayId",displayOf(task)).put("running",task.isRunning).put("layer",layers.getOrDefault(task.taskId,-1)));
             }
             String warning=home.isEmpty()?"HOME discovery unavailable":protectedApps.contains("!input-method-discovery-unavailable")?"Keyboard discovery unavailable":"";
-            return new JSONObject().put("uid",android.os.Process.myUid()).put("sdk",Build.VERSION.SDK_INT).put("backendVersion",12).put("tasks",rows)
+            return new JSONObject().put("uid",android.os.Process.myUid()).put("sdk",Build.VERSION.SDK_INT).put("backendVersion",13).put("tasks",rows)
                 .put("protectionWarning",warning).put("previousTask",previousTask(recent,home)).toString();
         } catch(Exception failure){ return error(failure); }
     }
@@ -214,8 +214,18 @@ public class TaskBackend extends ITaskBackend.Stub {
             }
             Object result=call(manager(),"startActivityFromRecents",new Class[]{int.class,Bundle.class},id,options);
             if(!(result instanceof Integer) || (((Integer)result)!=0 && ((Integer)result)!=2 && ((Integer)result)!=3)) throw new IllegalStateException("Android did not confirm task start: "+result);
+            // A stopped task is restarted as the app that last launched it. When that app is in the background, Android blocks the start but still reports success, so check the task actually came back.
+            if(!task.isRunning && !started(id)) return "{\"error\":\"Android did not reopen this task.\",\"notStarted\":true}";
             return "{}";
         } catch(Exception e) { return error(e); }
+    }
+    private boolean started(int id) throws Exception {
+        long deadline=SystemClock.uptimeMillis()+400;
+        while(true){
+            for(TaskInfo task:tasks()) if(task.taskId==id && (task.isRunning||task.numActivities>0)) return true;
+            if(SystemClock.uptimeMillis()>=deadline) return false;
+            SystemClock.sleep(50);
+        }
     }
     /** Moves a task to another connected display (Android brings it to the front there). HOME tasks stay where the system put them. */
     @Override public synchronized String moveTask(int id,String expected,int displayId) {

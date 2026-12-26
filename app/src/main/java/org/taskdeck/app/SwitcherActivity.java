@@ -983,8 +983,15 @@ public class SwitcherActivity extends Activity {
     private void openWindow(JSONObject task){
         ITaskBackend backend=app.backend; if(backend==null||busy) return; busy=true; int screen=reopenScreen(task);
         app.request("Open app",5000,()->new JSONObject(openRecent(backend,task,screen)),result->{
-            busy=false; if(isDestroyed()) return; if(!result.has("error")) finish(); else { feedback=result.optString("error"); updateStatus(); }
+            busy=false; if(isDestroyed()) return; if(!result.has("error")) finish(); else if(result.optBoolean("notStarted")) launchFresh(task.optString("package"),screen); else { feedback=result.optString("error"); updateStatus(); }
         });
+    }
+    /** Android would not restore the stopped task (it restarts as the app that last launched it, which is in the background), so start the app from TaskDeck, which is in front. */
+    private void launchFresh(String pkg,int screen){
+        Intent intent=getPackageManager().getLaunchIntentForPackage(pkg);
+        if(intent==null){ feedback="Android could not reopen "+launchLabel(pkg); updateStatus(); return; }
+        try { intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); if(screen==DisplayResolver.NONE) startActivity(intent); else startActivity(intent,DisplayResolver.on(screen)); finish(); }
+        catch(RuntimeException denied){ feedback="Android could not reopen "+launchLabel(pkg); updateStatus(); }
     }
     private Set<String> protectedApps(){ return new HashSet<>(prefs().getStringSet("protectedApps",Collections.emptySet())); }
     private String[] protectedArray(){ return protectedApps().toArray(new String[0]); }
