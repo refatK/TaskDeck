@@ -89,6 +89,21 @@ final class ScreenSections {
         for(int display:order){ JSONObject task=current(tasks,display); if(task!=null) result.add(task.optString("package")); }
         return result;
     }
+    /** Like currentPackages, but an app TaskDeck suspended to be seen (see resumable) stays current on its screen. */
+    static Set<String> currentPackages(List<JSONObject> tasks,List<Integer> order,JSONObject suspended){
+        JSONObject kept=resumable(tasks,suspended); Set<String> result=new HashSet<>();
+        for(int display:order){ JSONObject task=kept!=null&&kept.optInt("displayId",-1)==display?kept:current(tasks,display); if(task!=null) result.add(task.optString("package")); }
+        return result;
+    }
+    /** The app TaskDeck sent Home only so a dual-screen app wouldn't cover it, while HOME is still in front of it on its screen: it counts as current and Back returns to it. */
+    static JSONObject resumable(List<JSONObject> tasks,JSONObject suspended){
+        if(suspended==null) return null;
+        for(JSONObject task:tasks) if(task.optInt("id")==suspended.optInt("id")&&task.optBoolean("running")){
+            JSONObject front=current(tasks,task.optInt("displayId",-1));
+            return front==null||front==task||front.optBoolean("home")?task:null;
+        }
+        return null;
+    }
     /** Front app of a screen for Swap: its current app, or none when the HOME app is in front there (see moveTarget about launchers). */
     static JSONObject front(List<JSONObject> tasks,int display){
         JSONObject front=current(tasks,display);

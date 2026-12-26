@@ -75,6 +75,18 @@ public class ScreenSectionsTest {
         assertEquals("Cocoon",ScreenSections.current(home,0).optString("label")); assertNull(ScreenSections.front(home,0));
         assertNull(ScreenSections.current(layered,9)); assertEquals(Set.of("pkg.Game"),ScreenSections.currentPackages(List.of(task("Game",0)),MAIN_TOP));
     }
+    @Test public void aSuspendedAppStaysCurrentWhileHomeCoversIt() throws Exception {
+        JSONObject game=task("Game",0).put("id",7).put("layer",1),home=task("Cocoon",0).put("home",true).put("layer",0),files=task("Files",2).put("id",9).put("layer",0);
+        JSONObject saved=new JSONObject().put("id",7).put("package","pkg.Game").put("displayId",0);
+        assertEquals("Game",ScreenSections.resumable(List.of(home,game,files),saved).optString("label"));
+        assertEquals(Set.of("pkg.Game","pkg.Files"),ScreenSections.currentPackages(List.of(home,game,files),MAIN_TOP,saved));
+        // Another app opened there, the game closed, or nothing suspended: the real front app is current.
+        JSONObject notes=task("Notes",0).put("id",8).put("layer",0); game.put("layer",1);
+        assertNull(ScreenSections.resumable(List.of(notes,game,files),saved));
+        assertEquals(Set.of("pkg.Notes","pkg.Files"),ScreenSections.currentPackages(List.of(notes,game,files),MAIN_TOP,saved));
+        assertNull(ScreenSections.resumable(List.of(home,files),saved)); assertNull(ScreenSections.resumable(List.of(home,game,files),null));
+        assertEquals(Set.of("pkg.Cocoon","pkg.Files"),ScreenSections.currentPackages(List.of(home,game,files),MAIN_TOP,null));
+    }
     @Test public void swapUsesTheMostRecentRunningAppOnEachScreen() throws Exception {
         List<JSONObject> recents=List.of(task("Stopped",-1),task("Game",0),task("Home",2).put("home",true),task("Notes",2),task("Older",0));
         assertEquals("Game",ScreenSections.front(recents,0).optString("label"));

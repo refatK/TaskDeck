@@ -52,7 +52,7 @@ public class SwitcherActivity extends Activity {
     private String bindingAction="open";
     private TextView operationInfo;
     private final List<JSONObject> rawTasks=new ArrayList<>();
-    private JSONObject entryTask;
+    private JSONObject entryTask; private boolean tasksFresh;
     private final List<JSONObject> tasks=new ArrayList<>();
     private final List<View> cards=new ArrayList<>();
     private final android.util.LruCache<String,Drawable.ConstantState> iconCache=new android.util.LruCache<>(64);
@@ -125,7 +125,7 @@ public class SwitcherActivity extends Activity {
         if(app.backend!=null) refresh(); else app.connect(false);
     }
     @Override protected void onPause(){resumed=false;main.removeCallbacks(ramTick);main.removeCallbacks(coverCheck); app.changed=null; app.setShortcutRecording(false); stopStick(); super.onPause(); }
-    @Override protected void onNewIntent(Intent intent){ super.onNewIntent(intent); if(intent.getBooleanExtra("refocus",false)) return; setIntent(intent); if(intent.getBooleanExtra("controllerEntry",false)) controllerMode=true; resetSelection=true; captureEntry=true; entryTask=null; show(prefs().getBoolean("setupComplete",false)?Page.APPS:Page.SETUP); if(app.backend!=null) refresh(); screenCheckPending=true; }
+    @Override protected void onNewIntent(Intent intent){ super.onNewIntent(intent); if(intent.getBooleanExtra("refocus",false)) return; setIntent(intent); if(intent.getBooleanExtra("controllerEntry",false)) controllerMode=true; resetSelection=true; captureEntry=true; entryTask=null; tasksFresh=false; show(prefs().getBoolean("setupComplete",false)?Page.APPS:Page.SETUP); if(app.backend!=null) refresh(); screenCheckPending=true; }
     private boolean screenCheckPending;
     /** Launcher and notification entry points cannot pick a screen, so move to the preferred one once per launch. Checked on resume and kept across the recreation a display move causes, because onNewIntent still reports the old display. */
     private boolean moveToPreferredScreen(Intent intent){
@@ -153,6 +153,8 @@ public class SwitcherActivity extends Activity {
         Intent intent=getIntent();
         // A suspended app needs about a second to pause and remove its window.
         if(!hasWindowFocus()||SystemClock.uptimeMillis()-Math.max(focusedAt,openedAt)<(intent.getBooleanExtra("suspended",false)?2500:150)){ if(++coverTries<40) main.postDelayed(coverCheck,100); return; }
+        // Suspending remembers the covering app, so wait briefly for this launch's task list.
+        if(!tasksFresh&&app.backend!=null&&++coverTries<40){ main.postDelayed(coverCheck,100); return; }
         // A chosen screen (top/bottom) is kept by suspending the covering app; Last used has no fixed screen, so it moves instead.
         if(!DisplayResolver.LAST.equals(prefs().getString(DisplayResolver.LAUNCH_SCREEN,DisplayResolver.BOTTOM))&&!intent.getBooleanExtra("suspended",false)&&suspendOtherScreen(intent)) return;
         int other=DisplayResolver.other(DisplayResolver.screens(this),DisplayResolver.current(this),prefs().getString(DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN));
@@ -165,9 +167,21 @@ public class SwitcherActivity extends Activity {
         Intent home=new Intent(Intent.ACTION_MAIN).addCategory(other==Display.DEFAULT_DISPLAY?Intent.CATEGORY_HOME:Intent.CATEGORY_SECONDARY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         android.content.pm.ResolveInfo resolved=getPackageManager().resolveActivity(home,PackageManager.MATCH_DEFAULT_ONLY);
         if(resolved!=null&&resolved.activityInfo!=null&&!"android".equals(resolved.activityInfo.packageName)) home.setPackage(resolved.activityInfo.packageName);
+        JSONObject covering=tasksFresh?ScreenSections.current(rawTasks,other):null;
         try { startActivity(home,DisplayResolver.on(other)); }
         catch(RuntimeException failure){ android.util.Log.w("TaskDeckDisplay","Could not go Home on display "+other,failure); return false; }
-        return relaunchOn(intent,current,"suspended");
+        return relaunchOn(covering==null||covering.optBoolean("home")?intent:new Intent(intent).putExtra("suspendedTask",covering.toString()),current,"suspended");
+    }
+    /** The app suspended for this launch, while it should still feel current (ScreenSections.resumable). */
+    private JSONObject resumable(){ return screenOrder.size()<2?null:ScreenSections.resumable(rawTasks,suspendedTask()); }
+    private JSONObject suspendedTask(){
+        String saved=getIntent()==null?null:getIntent().getStringExtra("suspendedTask"); if(saved==null) return null;
+        try { return new JSONObject(saved); } catch(JSONException broken){ return null; }
+    }
+    /** Back/Exit: like upstream it just closes TaskDeck, unless an app was suspended only to show TaskDeck; that app comes back. */
+    private void exitSwitcher(){
+        JSONObject suspended=resumable(); ITaskBackend backend=app.backend;
+        if(suspended!=null&&backend!=null&&!busy) returnToPrevious(backend,suspended); else finish();
     }
     @Override public void onAttachedToWindow(){
         super.onAttachedToWindow();
@@ -489,7 +503,7 @@ public class SwitcherActivity extends Activity {
         View gap=new View(this);LinearLayout.LayoutParams dividerSize=new LinearLayout.LayoutParams(dp(1),dp(20));dividerSize.leftMargin=dp(compactToolbar()?4:8);dividerSize.rightMargin=dp(compactToolbar()?4:8);header.addView(gap,dividerSize);gap.setContentDescription("Controller actions");
         HorizontalScrollView hints=new HorizontalScrollView(this); hints.setHorizontalScrollBarEnabled(false); hints.setFillViewport(true); header.addView(hints,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout actions=new LinearLayout(this); actions.setGravity(Gravity.CENTER_VERTICAL|Gravity.START); hints.addView(actions);
-        controllerButton(actions,"A","Open","open",this::openSelected); controllerButton(actions,"B","Exit","exit",this::finish); controllerButton(actions,"X","Close","close",this::closeSelected);
+        controllerButton(actions,"A","Open","open",this::openSelected); controllerButton(actions,"B","Exit","exit",this::exitSwitcher); controllerButton(actions,"X","Close","close",this::closeSelected);
         if(DisplayResolver.dualScreen(this)){ controllerButton(actions,"L2","Swap","swap",this::swapScreens).setContentDescription("Swap screens"); controllerButton(actions,"L1","Move","move",this::moveSelected).setContentDescription("Move to other screen"); } controllerButton(actions,"Y","Close all","all",this::closeAll); controllerButton(actions,"R1","Close all but current","others",this::closeOthers); controllerButton(actions,"Select","Options","options",this::protectSelected);
         View startDivider=new View(this);startDivider.setBackgroundColor(theme.muted);startDivider.setAlpha(.35f);startDivider.setTag("startDivider");LinearLayout.LayoutParams startGap=new LinearLayout.LayoutParams(dp(1),dp(20));startGap.setMargins(dp(compactToolbar()?4:6),0,dp(compactToolbar()?6:10),0);header.addView(startDivider,startGap);
         Button settings=compactButton(button(header,"Settings",()->show(Page.SETTINGS)));settings.setText("");settings.setContentDescription("Settings");settings.setTooltipText("Start: Settings");settings.setCompoundDrawables(null,null,null,null);settings.setForeground(new SettingsHint(theme.text,getResources().getDisplayMetrics().density));settings.setPadding(0,0,0,0);((LinearLayout.LayoutParams)settings.getLayoutParams()).width=dp(compactToolbar()?58:74);toolbarSurface(settings);((StateListDrawable)settings.getBackground()).getStateDrawable(3).setAlpha(0);tools.add(settings);
@@ -986,7 +1000,7 @@ public class SwitcherActivity extends Activity {
     private void rebuildTasks(){
         List<JSONObject> visible=TaskOrder.arrange(rawTasks,"recent",this::locked);
         tasks.clear(); tasks.addAll(TaskOrder.arrange(TaskGroups.group(visible,prefs().getBoolean("groupApps",true)),prefs().getString("sort","recent"),this::locked));
-        screenList=DisplayResolver.screens(this); screenOrder=DisplayResolver.order(screenList,prefs().getString(DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN)); screenCurrent=screenOrder.size()>1?ScreenSections.currentPackages(rawTasks,screenOrder):Collections.emptySet(); mainDisplay=screenList.isEmpty()?0:screenList.get(0);
+        screenList=DisplayResolver.screens(this); screenOrder=DisplayResolver.order(screenList,prefs().getString(DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN)); screenCurrent=screenOrder.size()>1?ScreenSections.currentPackages(rawTasks,screenOrder,suspendedTask()):Collections.emptySet(); mainDisplay=screenList.isEmpty()?0:screenList.get(0);
         if(screenList.size()>1&&splitScreens()){ List<JSONObject> bySection=ScreenSections.arrange(tasks,screenOrder,mainDisplay); tasks.clear(); tasks.addAll(bySection); }
         else if(screenList.size()>1&&prefs().getBoolean("sortByScreen",false)){ List<JSONObject> grouped=ScreenSections.byScreen(tasks,screenOrder); tasks.clear(); tasks.addAll(grouped); }
         List<Integer> ids=new ArrayList<>(); for(JSONObject task:tasks) ids.add(task.optInt("id")); selection.update(ids);
@@ -1004,7 +1018,7 @@ public class SwitcherActivity extends Activity {
             app.status="Connected · backend "+result.optInt("backendVersion",10)+" · UID "+result.optInt("uid")+" · Android API "+result.optInt("sdk");
             if(!result.optString("protectionWarning").isEmpty()) feedback=result.optString("protectionWarning")+" · protection cannot be checked";
             rawTasks.clear(); backgroundApps.clear(); JSONArray rows=result.optJSONArray("tasks");
-            if(rows!=null) for(int i=0;i<rows.length();i++){ JSONObject task=rows.optJSONObject(i); if(task!=null){ try { task.put("recentRank",i); } catch(JSONException ignored){} rawTasks.add(task); } } rememberScreens();
+            if(rows!=null) for(int i=0;i<rows.length();i++){ JSONObject task=rows.optJSONObject(i); if(task!=null){ try { task.put("recentRank",i); } catch(JSONException ignored){} rawTasks.add(task); } } rememberScreens(); tasksFresh=true;
             if(captureEntry){ entryTask=result.optJSONObject("previousTask"); captureEntry=false; }
             rebuildTasks(); memoryStatus="RAM loading; tasks ready";if(pendingBulk!=0&&page==Page.APPS){int action=pendingBulk;pendingBulk=0;pendingRefresh=false;if(action==1)closeAll();else closeOthers();return;}
             requestRamSample();
@@ -1271,7 +1285,7 @@ public class SwitcherActivity extends Activity {
 
     private void remove(List<JSONObject> snapshot,int destination){
         ITaskBackend backend=app.backend; if(busy)return;if(backend==null&&!snapshot.isEmpty()){showInline("Shizuku disconnected · Refresh to reconnect");return;} busy=true; catalogGeneration++; long before=available();
-        feedback="Closing "+snapshot.size()+" window(s)…"; updateStatus(); JSONObject previous=entryTask;
+        feedback="Closing "+snapshot.size()+" window(s)…"; updateStatus(); JSONObject suspended=resumable(),previous=suspended!=null&&snapshot.stream().noneMatch(t->suspended.optString("package").equals(t.optString("package")))?suspended:entryTask;
         List<JSONObject> progress=Collections.synchronizedList(new ArrayList<>());
         long timeout=Math.min(60000,8000+snapshot.size()*1600L),deadline=SystemClock.uptimeMillis()+timeout;
         app.request("Close apps",timeout,()->{
@@ -1351,7 +1365,7 @@ public class SwitcherActivity extends Activity {
     }
     private void back(){
         if(page==Page.SETTINGS&&controllerMode&&controlIndex>=0&&controlIndex<controls.size()&&inside(controls.get(controlIndex),formInfo)){ focusControl(1+settingsCategory); return; }
-        if(page==Page.APPS) finish();
+        if(page==Page.APPS) exitSwitcher();
         else if(page==Page.BACKUP){backupGeneration++;backupBusy=false;pendingImport=null;show(Page.SETTINGS);}
         else if(page==Page.RESULTS) show(Page.SETTINGS);
         else if(page==Page.SETTINGS||page==Page.WINDOWS||page==Page.MEMORY||page==Page.COMPLETE) show(Page.APPS);
