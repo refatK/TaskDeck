@@ -560,7 +560,8 @@ public class SwitcherActivity extends Activity {
             if(!tiny&&!list){name.setPadding(0,dp(8),0,dp(2));usage.setPadding(0,dp(3),0,0);stack.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{float roomAbove=Math.max(0,(card.getHeight()-stack.getHeight())/2f-card.getPaddingTop());stack.setTranslationY(-Math.min(dp(12),roomAbove));});}
 
             card.setContentDescription(task.optString("label")+(isCurrent(task.optString("package"))?", Current app":"")+(screenTag!=null?", "+screenTag:"")+(failedPackage(task.optString("package"))?", Close not confirmed; retry with "+ControllerBindings.badge(prefs(),"close"):""));
-            card.setOnClickListener(v->{ dockZone=false; selection.select(task.optInt("id")); toolZone=false; markSelection(); openSelected(); });
+            boolean closeButton=prefs().getBoolean("cardClose",false)&&closable(task); if(closeButton) card.setForeground(new CardCloseButton(theme.text,theme.raised,dp(tiny?18:22),dp(tiny?4:6)));
+            card.setOnClickListener(v->{ dockZone=false; selection.select(task.optInt("id")); toolZone=false; markSelection(); if(closeButton&&CardCloseButton.hit(v.getWidth(),v.getHeight(),cardDownX,cardDownY,dp(44))) closeSelected(); else openSelected(); });
             card.setOnLongClickListener(v->{ dockZone=false; selection.select(task.optInt("id")); toolZone=false; markSelection(); protectSelected(); return true; });
             swipeToMove(card,task);
             cards.add(card);
@@ -572,7 +573,7 @@ public class SwitcherActivity extends Activity {
     /** Cards view on a split device: top-screen row above bottom-screen row, each scrolling on its own, with a thin line between. */
     /** Touch: drag a card toward the other screen's section to move it there (up/down when sections are stacked or in rows, left/right between the List columns). A vertical drag still scrolls a grid that scrolls. */
     private void swipeToMove(View card,JSONObject task){
-        int target=sections!=null&&sections.split&&prefs().getBoolean("swipeMove",true)?ScreenSections.moveTarget(task,screenOrder):-1; if(target<0) return;
+        int target=sections!=null&&sections.split&&prefs().getBoolean("swipeMove",true)?ScreenSections.moveTarget(task,screenOrder):-1; if(target<0){ card.setOnTouchListener(this::recordCardDown); return; }
         ScreenSections.Arrangement arrangement=sections.arrangement; boolean vertical=arrangement!=ScreenSections.Arrangement.COLUMNS,towardTop=target==screenOrder.get(0);
         int slop=android.view.ViewConfiguration.get(this).getScaledTouchSlop();
         card.setOnTouchListener(new View.OnTouchListener(){
@@ -580,7 +581,7 @@ public class SwitcherActivity extends Activity {
             float threshold(View v){ return Math.max(dp(40),(vertical?v.getHeight():v.getWidth())*.2f); }
             @Override public boolean onTouch(View v,MotionEvent e){
                 int action=e.getActionMasked(); float dx=e.getRawX()-startX,dy=e.getRawY()-startY;
-                if(action==MotionEvent.ACTION_DOWN){ startX=e.getRawX(); startY=e.getRawY(); dragging=false; armed=false; scrolls=vertical&&appScroll!=null&&(appScroll.canScrollVertically(1)||appScroll.canScrollVertically(-1)); return false; }
+                if(action==MotionEvent.ACTION_DOWN){ recordCardDown(v,e); startX=e.getRawX(); startY=e.getRawY(); dragging=false; armed=false; scrolls=vertical&&appScroll!=null&&(appScroll.canScrollVertically(1)||appScroll.canScrollVertically(-1)); return false; }
                 if(action==MotionEvent.ACTION_MOVE){
                     float along=vertical?dy:dx,across=vertical?dx:dy;
                     if(!dragging){
@@ -606,6 +607,9 @@ public class SwitcherActivity extends Activity {
             }
         });
     }
+    /** Where the last touch on a card started, so a tap in its corner close button closes instead of opening. */
+    private float cardDownX=-1,cardDownY=-1;
+    private boolean recordCardDown(View v,MotionEvent e){ if(e.getActionMasked()==MotionEvent.ACTION_DOWN){ cardDownX=e.getX(); cardDownY=e.getY(); } return false; }
     private LinearLayout[] splitCardRows(){
         LinearLayout stack=new LinearLayout(this); stack.setOrientation(LinearLayout.VERTICAL); appContent.addView(stack,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout[] result=new LinearLayout[2];
@@ -779,11 +783,12 @@ public class SwitcherActivity extends Activity {
         } else if(settingsCategory==2){
             LinearLayout themes=row(formInfo);for(String value:new String[]{"light","dark","oled","auto"}){Button option=button(themes,value.equals("auto")?"Auto":value.equals("oled")?"OLED":value.equals("light")?"Light":"Dark",()->{prefs().edit().putString("theme",value).apply();show(Page.SETTINGS);});option.setSelected(value.equals(prefs().getString("theme","dark")));option.setCompoundDrawables(null,null,null,null);option.setTextSize(12);option.setPadding(dp(16),dp(4),dp(16),dp(4));option.setMinHeight(dp(40));option.setMinimumHeight(dp(40));option.getLayoutParams().height=dp(40);((LinearLayout.LayoutParams)option.getLayoutParams()).topMargin=0;((LinearLayout.LayoutParams)option.getLayoutParams()).bottomMargin=0;}
             accentColors(formInfo);iconLookControls(formInfo,false);
+            toggle(formInfo,"Group apps",prefs().getBoolean("groupApps",true),()->{prefs().edit().putBoolean("groupApps",!prefs().getBoolean("groupApps",true)).apply();rebuildTasks();show(Page.SETTINGS);});smallNote(formInfo,"Group apps shows several windows of one app as a single card.");toggle(formInfo,"Close button on app cards",prefs().getBoolean("cardClose",false),()->{prefs().edit().putBoolean("cardClose",!prefs().getBoolean("cardClose",false)).apply();show(Page.SETTINGS);});smallNote(formInfo,"Allows for quick app closing using touch.");
 
         } else if(settingsCategory==3){
             if(DisplayResolver.dualScreen(this)){screenChoice("Top screen",DisplayResolver.TOP_DISPLAY,DisplayResolver.MAIN,new String[]{DisplayResolver.MAIN,DisplayResolver.SECONDARY},new String[]{"Main display","Secondary display"});screenChoice("Open TaskDeck on",DisplayResolver.LAUNCH_SCREEN,DisplayResolver.BOTTOM,new String[]{DisplayResolver.TOP,DisplayResolver.BOTTOM,DisplayResolver.LAST},new String[]{"Top screen","Bottom screen","Last used"});
                 if(Build.VERSION.SDK_INT>=35)smallNote(formInfo,"If a dual-screen app covers TaskDeck, it will suspend the app to display properly.");}
-            toggle(formInfo,"Group apps",prefs().getBoolean("groupApps",true),()->{prefs().edit().putBoolean("groupApps",!prefs().getBoolean("groupApps",true)).apply();rebuildTasks();show(Page.SETTINGS);});smallNote(formInfo,"Group apps shows several windows of one app as a single card.");if(DisplayResolver.dualScreen(this)){toggle(formInfo,"Swipe apps to move screens",prefs().getBoolean("swipeMove",true),()->{prefs().edit().putBoolean("swipeMove",!prefs().getBoolean("swipeMove",true)).apply();show(Page.SETTINGS);});smallNote(formInfo,"Drag a card toward the other screen.");}toggle(formInfo,"Stay open after clearing",!prefs().getBoolean("exitAfterBulk",true),()->{prefs().edit().putBoolean("exitAfterBulk",!prefs().getBoolean("exitAfterBulk",true)).apply();show(Page.SETTINGS);});closeVibration(formInfo);
+            if(DisplayResolver.dualScreen(this)){toggle(formInfo,"Swipe apps to move screens",prefs().getBoolean("swipeMove",true),()->{prefs().edit().putBoolean("swipeMove",!prefs().getBoolean("swipeMove",true)).apply();show(Page.SETTINGS);});smallNote(formInfo,"Drag a card toward the other screen.");}toggle(formInfo,"Stay open after clearing",!prefs().getBoolean("exitAfterBulk",true),()->{prefs().edit().putBoolean("exitAfterBulk",!prefs().getBoolean("exitAfterBulk",true)).apply();show(Page.SETTINGS);});closeVibration(formInfo);
         } else if(settingsCategory==4){
             button(formInfo,"Add apps to Dock",this::showPicker); button(formInfo,"Dock / Background",()->show(Page.DOCKSTYLE)); button(formInfo,"Icons",()->show(Page.DOCKLOOK)); button(formInfo,"Dock behavior",()->show(Page.DOCKBEHAVIOR));
             smallNote(formInfo,QuickAccess.read(prefs()).size()+" saved / "+QuickAccess.limit(prefs())+" max · use Add apps to Dock to remove or trim extras.");
